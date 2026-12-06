@@ -20,6 +20,7 @@ Data\QuestieSource.lua
 Data\Flights.lua
 Data\Transit.lua
 Data\Hearth.lua
+Data\Death.lua
 Data\Attunements.lua
 Data\Market.lua
 Data\Gathering.lua
