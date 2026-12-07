@@ -875,6 +875,47 @@ do
     UnitOnTaxi = nil
 end
 
+-- Dead: back to your body before anything else; as a ghost, the route goes on from the corpse.
+do
+    local ghost, dead = false, false
+    UnitIsGhost = function() return ghost end
+    UnitIsDeadOrGhost = function() return dead or ghost end
+    local realInfo = C_Map.GetMapInfo
+    C_Map.GetMapInfo = function(id) return {name = "Map " .. id, parentMapID = id == 1429 and 1414 or 0} end
+    -- Only the parent map holds the corpse: 20%, 30% -> world (200, 300).
+    C_DeathInfo = {GetCorpseMapPosition = function(map)
+        if map == 1414 then return {GetXY = function() return 0.2, 0.3 end} end
+    end}
+    dead = true
+    gameTime = gameTime + 10
+    ns.Refresh()
+    pump()
+    local p = ns.state.plan
+    local first = p.stops[1]
+    check(first and first.steps[1].task.kind == "corpse" and first.steps[1].task.state == "dead" and #first.steps == 1,
+        "dead, not released: the first stop is releasing or a resurrection, on its own")
+    check(#p.stops >= 2, "the route goes on after it")
+    ghost = true
+    gameTime = gameTime + 10
+    ns.Refresh()
+    pump()
+    p = ns.state.plan
+    first = p.stops[1]
+    check(first and first.steps[1].task.kind == "corpse" and first.steps[1].task.state == "ghost"
+        and first.loc.x == 200 and first.loc.y == 300, "a ghost: the run back to the corpse comes first")
+    check(p.player.x == 200 and p.player.y == 300, "and the rest is planned from the corpse, not the graveyard")
+    check(first.travel and math.abs(first.travel - math.sqrt(200 ^ 2 + 300 ^ 2)) < 1, "a ghost walks there: no flights")
+    check(pcall(ns.Guide.Update, p) and pcall(ns.UI.Render, p), "the guide and the window show it")
+    check(ns.Debug.Text(p):find("Corpse: ", 1, true) ~= nil, "the debug text says so")
+    ghost, dead = false, false
+    gameTime = gameTime + 10
+    ns.Refresh()
+    pump()
+    check(ns.state.plan.stops[1] and ns.state.plan.stops[1].steps[1].task.kind ~= "corpse", "alive again: no corpse stop")
+    UnitIsGhost, UnitIsDeadOrGhost, C_DeathInfo = nil, nil, nil
+    C_Map.GetMapInfo = realInfo
+end
+
 for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "pace", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "arrow", "arrow", "why", "why 1", "why nothing like this", "debug", "spare 1", "spare 2", "options", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.QUESTLOGROUTER, cmd)

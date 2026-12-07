@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Dead, the route no longer sends you to hand in quests: its first stop is getting back to your body
+  ("Run back to your corpse", or "Release your spirit, or wait for a resurrection" before you release),
+  and as a ghost the rest of the route is planned from your corpse, not the graveyard. The guide,
+  arrows and TomTom point at the corpse until you're alive again.
+- /qlr debug shows a stop on another continent as "across the sea by boat or zeppelin" instead of
+  "50000 yd from the last stop".
 - No more routes through zones far above your level: a walk that would cross one (Redridge to Badlands
   through Burning Steppes at level 40) flies around it on flight paths you know, or the stop warns you
   to go around. Flight paths in such zones are no longer added as stops to learn on the way.

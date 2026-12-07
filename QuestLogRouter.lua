@@ -171,7 +171,7 @@ local function inputSignature(log)
         Rec.LogSignature(log), UnitLevel("player"), table.concat(settingsSig, ","),
         ns.Flights.Count(), string.format("%.1f", ns.Geo.groundSpeed),
         tostring(Rec.zoneIndex ~= nil), tostring(Rec.zoneSummary), Rec.cacheGeneration, gearGeneration,
-        progressGeneration,
+        progressGeneration, tostring(ns.Death.State()),
     }, "|")
 end
 
@@ -185,8 +185,8 @@ local function computePlan(force)
     end
     local log = Source.QuestLog()
     local sig = inputSignature(log)
-    -- On a flight, zeppelin or boat, plan from where it lands (Data/Transit.lua).
-    local pos = ns.Transit.Destination() or Source.PlayerPosition()
+    -- On a flight, zeppelin or boat, plan from where it lands (Data/Transit.lua). A ghost: from your corpse.
+    local pos = ns.Transit.Destination() or ns.Death.Corpse() or Source.PlayerPosition()
     if not force and lastInputs and sig == lastInputs and pos and lastPlanPos and pos.inst == lastPlanPos.inst
         and ns.Geo.Straight(pos, lastPlanPos) <= settings.replanDistance then
         return nil -- nothing changed
@@ -287,6 +287,9 @@ local function computePlan(force)
         if not plan.error and Rec.AvoidDangerousWalks(plan, settings) > 0 then mark("dangerous zones") end
         -- What it sends you to first: kept first next time unless a new route is clearly better.
         Rec.lastFirstId = plan.route and plan.route[1] and plan.route[1].task.id or nil
+        -- Dead: back to your body before anything else (Data/Death.lua).
+        local death = ns.Death.Info()
+        if death and not plan.error and Rec.AddCorpseRun(plan, settings, death) then mark("corpse run") end
         plan.suggestions = suggestions
         plan.questLogMax, plan.questLogRoom = logMax, logRoom
         plan.logPeak = Rec.LogPeak(plan)
@@ -537,7 +540,8 @@ NewTicker(4, function()
     if not riding then ns.Places.Record(here) end
     ns.Pace.Tick()
     -- While riding, the plan already starts where the ride lands: don't chase your position.
-    if not ns.PlanWanted() or not lastPlanPos or riding then return end
+    -- A ghost: the plan starts at your corpse, wherever you run.
+    if not ns.PlanWanted() or not lastPlanPos or riding or ns.Death.State() == "ghost" then return end
     local pos = Source.PlayerPosition()
     if pos and (pos.inst ~= lastPlanPos.inst or ns.Geo.Straight(pos, lastPlanPos) > ns.settings.replanDistance) then
         ns.ScheduleRefresh(0.1)
@@ -640,7 +644,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
             "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
             "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CHAT_MSG_COMBAT_XP_GAIN",
             "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
-            "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "HEARTHSTONE_BOUND"}) do
+            "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "HEARTHSTONE_BOUND",
+            "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST"}) do
             events:RegisterEvent(e)
         end
         events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
@@ -745,6 +750,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
             end
             ns.state.trainerAvailable = nil
         end
+    elseif event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+        -- Died, released, or alive again: the route starts with your corpse, or no longer does.
+        if ns.state.ready then ns.ScheduleRefresh(0, true) end
     elseif event == "HEARTHSTONE_BOUND" then
         -- You bound your hearthstone here: this is where it takes you from now on.
         ns.Hearth.Record()

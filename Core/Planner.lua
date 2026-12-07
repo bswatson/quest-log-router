@@ -613,7 +613,9 @@ function Planner.GroupIntoStops(route, radius)
     local stops = {}
     for _, step in ipairs(route) do
         local last = stops[#stops]
-        if last and last.loc.inst == step.loc.inst and Geo.Straight(last.loc, step.loc) <= radius then
+        -- A step marked `alone` (the run back to your corpse) is a stop of its own.
+        if last and last.loc.inst == step.loc.inst and Geo.Straight(last.loc, step.loc) <= radius
+            and not step.task.alone and not last.steps[1].task.alone then
             last.steps[#last.steps + 1] = step
         else
             stops[#stops + 1] = {loc = step.loc, steps = {step}, travel = step.travel, flight = step.flight,
