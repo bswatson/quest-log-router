@@ -735,8 +735,10 @@ local function eligibleAfter(questId, afterQuestId, playerLevel)
     if not QuestiePlayer.HasRequiredClass(DB.Quest.Get(questId, "requiredClasses")) then return false end
     local _, req = Source.QuestLevels(questId)
     if req > playerLevel then return false end -- only follow-ups you can take at your level now
+    -- Another quest it needs that's in your log counts: the route hands that in first (the planner
+    -- leaves the follow-up out when it doesn't).
     for _, pre in ipairs(DB.Quest.Get(questId, "preQuestGroup") or {}) do
-        if pre ~= afterQuestId and not Source.IsCompleted(pre) then return false end
+        if pre ~= afterQuestId and not Source.IsCompleted(pre) and not Source.InLog(pre) then return false end
     end
     return true
 end

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A dungeon run you chose now starts with the quests that open its quests: hand-ins in your log and
+  the follow-ups after them come before the entrance, so you go in with its quests in your log
+  (Krol'dok Stronghold: Carving a Path and Break Their Chains, then Bring Me His Head, then A Token of
+  Vengeance and It Is Time, Brother... for Eye of Mugg). For dungeons new in Forever, whose chains the
+  Dungeon Journal doesn't list, the quest database's prerequisites are used, and the Dungeons tab shows
+  the next step for them too.
+- A follow-up that needs two of your quests handed in (Bring Me His Head) is planned after both.
 - No more routes through zones far above your level: a walk that would cross one (Redridge to Badlands
   through Burning Steppes at level 40) flies around it on flight paths you know, or the stop warns you
   to go around. Flight paths in such zones are no longer added as stops to learn on the way.

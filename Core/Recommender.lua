@@ -565,10 +565,29 @@ function Rec.IsEscort(o)
         or text:find("escape", 1, true) ~= nil
 end
 
-local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, pickupOnly)
+-- The quests that open when `questId` is handed in: its follow-ups (all of them when `all`, else only
+-- those on the way to the dungeon you're running), and the quests of that dungeon it opens.
+local function nextSteps(ctx, questId, all)
+    local src = S()
+    local out, seen = {}, {}
+    for _, id in ipairs(src.FollowUps(questId, ctx.level)) do
+        if (all or (ctx.run and ctx.run[id])) and not seen[id] then seen[id] = true; out[#out + 1] = id end
+    end
+    for _, id in ipairs(ctx.unlocks and ctx.unlocks[questId] or {}) do
+        if not seen[id] and src.QuestExists(id) and not src.IsCompleted(id) and not src.InLog(id) then
+            local _, req = src.QuestLevels(id)
+            if req <= ctx.level then seen[id] = true; out[#out + 1] = id end
+        end
+    end
+    return out
+end
+
+local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, pickupOnly, fromQuestId)
     if ctx.projected[questId] then return end
     ctx.projected[questId] = true
     if Rec.SkipState(questId) then return end
+    -- A quest of the dungeon you're heading for: picked up on the way, its work is the run.
+    if ctx.dungeonQuests and ctx.dungeonQuests[questId] then pickupOnly = true end
     -- Only plan follow-ups you could actually finish now.
     if not pickupOnly and not Rec.CanComplete(questId, ctx.level, ctx.settings) then return end
     local src = S()
@@ -577,10 +596,24 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     if Rec.AllDangerous(starters, ctx.level) then return end
     local firstTask = #tasks + 1
     local pickupId = questId .. ":pickup"
+    -- A follow-up of two quests at once (Bring Me His Head, after Carving a Path and Break Their Chains)
+    -- waits for the other's hand-in too, and isn't planned if that hand-in isn't.
+    local requires
+    if fromQuestId and src.Prerequisites then
+        local group = src.Prerequisites(questId)
+        for _, pre in ipairs(group or {}) do
+            if pre ~= fromQuestId and not src.IsCompleted(pre) then
+                requires = requires or {}
+                requires[#requires + 1] = pre .. ":turnin"
+            end
+        end
+    end
+    local after = afterId and {afterId} or nil
+    for _, r in ipairs(requires or {}) do after = after or {}; after[#after + 1] = r end
     local pickup = {
         id = pickupId, kind = "pickup", questId = questId, name = name, projected = true,
         candidates = candidatesFor(starters, ctx.player),
-        after = afterId and {afterId} or nil,
+        after = after, requires = requires,
         who = src.StarterName(questId), from = fromQuestName,
     }
     tasks[#tasks + 1] = pickup
@@ -619,7 +652,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             local _, d = Geo.Nearest(anchor, c)
             -- A follow-up whose work is far away is only noted. A suggestion already passed the
             -- detour test, so its work is always planned.
-            if d > ctx.settings.followUpRange and fromQuestName then far = true end
+            if d > ctx.settings.followUpRange and fromQuestName and not (ctx.run and ctx.run[questId]) then far = true end
             -- Something you buy can be bought before you have the quest (keep it for later); what
             -- you farm usually only drops once you're on it.
             local bought = jv and (jv.via == "vendor" or jv.via == "auction")
@@ -639,7 +672,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     end
     if #finishers > 0 and fromQuestName then
         local _, d = Geo.Nearest(anchor, finishers)
-        if d > ctx.settings.followUpRange then far = true end
+        if d > ctx.settings.followUpRange and not (ctx.run and ctx.run[questId]) then far = true end
     end
     if far then
         pickup.leadsAway = true
@@ -667,9 +700,10 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             if d and d <= Rec.ESCORT_HANDIN_NEAR then turnin.follows = escort.id end
         end
     end
-    if depth > 1 and #finishers > 0 then
-        for _, nextId in ipairs(src.FollowUps(questId, ctx.level)) do
-            addProjected(tasks, ctx, nextId, turninId, name, depth - 1)
+    -- Further along the chain while there's depth left; on the way to your dungeon run, to its end.
+    if #finishers > 0 then
+        for _, nextId in ipairs(nextSteps(ctx, questId, depth > 1)) do
+            addProjected(tasks, ctx, nextId, turninId, name, math.max(depth - 1, 1), nil, questId)
         end
     end
 end
@@ -680,7 +714,10 @@ end
 function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
     local src = S()
     local tasks = {}
-    local ctx = {player = player, level = level, settings = settings, projected = {}}
+    local ctx = {player = player, level = level, settings = settings, projected = {},
+        -- The dungeon you're heading for: its quests, and the quests on the way to them.
+        run = dungeonTarget and dungeonTarget.runQuests, unlocks = dungeonTarget and dungeonTarget.unlocks,
+        dungeonQuests = dungeonTarget and dungeonTarget.questIds}
     local info = {failed = {}, unlocated = {}, noFinisher = {}, notNow = {}, abandon = {}, skipped = {}}
     local planned = {}
     for _, q in ipairs(log) do
@@ -786,10 +823,8 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                     offRoute = #verdict.offRoute > 0 and verdict.offRoute or nil,
                 }
                 markShuttle(tasks, id, tasks[#tasks])
-                if settings.followUpDepth > 0 then
-                    for _, nextId in ipairs(src.FollowUps(id, level)) do
-                        addProjected(tasks, ctx, nextId, turninId, q.name, settings.followUpDepth)
-                    end
+                for _, nextId in ipairs(nextSteps(ctx, id, settings.followUpDepth > 0)) do
+                    addProjected(tasks, ctx, nextId, turninId, q.name, math.max(settings.followUpDepth, 1), nil, id)
                 end
             else
                 info.noFinisher[#info.noFinisher + 1] = q
@@ -822,19 +857,55 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
             if s.dungeon and tasks[i].kind == "pickup" then dungeonPickups[#dungeonPickups + 1] = tasks[i].id end
         end
     end
-    -- The dungeon to run: its entrance is a stop, after its quests are picked up.
+    tasks = Rec.DropUnopened(tasks)
+    -- The dungeon to run: its entrance is a stop, after its quests are picked up and the quests that
+    -- open them are handed in.
     local target = dungeonTarget
     if target and target.areaId then
         local entrances = candidatesFor(src.DungeonEntrances(target.areaId), player)
         if #entrances > 0 then
+            local waits, have = {}, {}
+            for _, t in ipairs(tasks) do have[t.id] = true end
+            for _, id in ipairs(dungeonPickups) do if have[id] then waits[#waits + 1] = id end end
+            for _, t in ipairs(tasks) do
+                local q = t.questId
+                if q and t.kind == "pickup" and target.questIds and target.questIds[q] and not t.suggested then
+                    waits[#waits + 1] = t.id
+                elseif q and t.kind == "turnin" and target.runQuests and target.runQuests[q]
+                    and not (target.questIds and target.questIds[q]) then
+                    waits[#waits + 1] = t.id
+                end
+            end
             tasks[#tasks + 1] = {
                 id = "dungeon:" .. target.areaId, kind = "dungeon", name = target.name, dungeon = target,
-                candidates = entrances, after = dungeonPickups, projected = true,
+                candidates = entrances, after = waits, projected = true,
                 inside = #insidePickups > 0 and insidePickups or nil,
             }
         end
     end
     return tasks, info
+end
+
+---Leaves out tasks that wait for a hand-in that isn't planned (`requires`), and whatever waits on those.
+function Rec.DropUnopened(tasks)
+    local have, gone, any = {}, {}, false
+    for _, t in ipairs(tasks) do have[t.id] = true end
+    local changed = true
+    while changed do
+        changed = false
+        for _, t in ipairs(tasks) do
+            if not gone[t.id] then
+                local drop = false
+                for _, r in ipairs(t.requires or {}) do if not have[r] or gone[r] then drop = true end end
+                for _, d in ipairs(t.after or {}) do if gone[d] then drop = true end end
+                if drop then gone[t.id], changed, any = true, true, true end
+            end
+        end
+    end
+    if not any then return tasks end
+    local out = {}
+    for _, t in ipairs(tasks) do if not gone[t.id] then out[#out + 1] = t end end
+    return out
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -871,7 +942,7 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
     mark("quest steps")
     local route
     if dungeonTarget and dungeonTarget.focused then
-        route = Rec.PlanRunFirst(player, tasks)
+        route = Rec.PlanRunFirst(player, tasks, dungeonTarget)
     else
         route = Planner.Plan(player, tasks, Rec.lastFirstId, Rec.lastOrder)
         -- The next plan (the next round of suggestions, or the next re-plan) starts from this order.
@@ -888,13 +959,15 @@ end
 
 ---A dungeon run you chose comes first: its quests to pick up, the chains that open more of them,
 ---then its entrance. Everything else is planned after, from the entrance.
-function Rec.PlanRunFirst(player, tasks)
+function Rec.PlanRunFirst(player, tasks, target)
     local byId, run = {}, {}
     for _, t in ipairs(tasks) do byId[t.id] = t end
     local runQuests = {}
     for _, t in ipairs(tasks) do
         local sug = t.suggested
-        if t.kind == "dungeon" or (sug and (sug.dungeon or sug.chainFor)) then
+        -- Quests in your log and their follow-ups that open the dungeon's quests are part of the run too.
+        if t.kind == "dungeon" or (sug and (sug.dungeon or sug.chainFor))
+            or (t.questId and target and target.runQuests and target.runQuests[t.questId]) then
             run[t.id] = true
             if t.questId then runQuests[t.questId] = true end
         end
@@ -3152,6 +3225,65 @@ local function lockReason(questId, level)
     return nil
 end
 
+Rec.PREREQ_DEPTH = 8 -- how far back a dungeon quest's prerequisites are followed
+
+---What opens a quest you can't take yet, from its prerequisites in the quest database: the ones in
+---your log (finish and hand them in), the ones you can pick up now, and every quest between those and
+---it. All of a group's quests are needed; of single prerequisites, one (one in your log first).
+---@return table {inLog = {questId}, available = {questId}, all = {[questId] = true},
+---  unlocks = {[questId] = {questIds it opens}}}
+function Rec.PrereqSteps(questId, level, settings)
+    local src = S()
+    local out = {inLog = {}, available = {}, all = {}, unlocks = {}}
+    local seen = {}
+    local function usable(id) return src.QuestExists(id) and src.IsForPlayer(id) end
+    local walk
+    local function visit(pre, opens, depth)
+        out.all[pre] = true
+        local list = out.unlocks[pre] or {}
+        out.unlocks[pre] = list
+        list[#list + 1] = opens
+        if seen[pre] then return end
+        seen[pre] = true
+        if src.InLog(pre) then
+            out.inLog[#out.inLog + 1] = pre
+        elseif Rec.IsCandidate(pre, level, settings) then
+            out.available[#out.available + 1] = pre
+        else
+            walk(pre, depth + 1)
+        end
+    end
+    walk = function(id, depth)
+        if depth > Rec.PREREQ_DEPTH then return end
+        local group, single = src.Prerequisites(id)
+        for _, pre in ipairs(group or {}) do
+            if usable(pre) and not src.IsCompleted(pre) then visit(pre, id, depth) end
+        end
+        if single and #single > 0 then
+            local pick
+            for _, pre in ipairs(single) do
+                if src.IsCompleted(pre) then return end
+            end
+            for _, pre in ipairs(single) do
+                if usable(pre) and src.InLog(pre) then pick = pre break end
+            end
+            if not pick then
+                for _, pre in ipairs(single) do
+                    if usable(pre) and Rec.IsCandidate(pre, level, settings) then pick = pre break end
+                end
+            end
+            if not pick then
+                for _, pre in ipairs(single) do
+                    if usable(pre) then pick = pre break end
+                end
+            end
+            if pick then visit(pick, id, depth) end
+        end
+    end
+    walk(questId, 1)
+    return out
+end
+
 ---Every dungeon you can run now or soon, with each of its quests and what to do about it.
 ---@param rate table? {xpPerHour}, for "in about ..." times; player {level, xp, xpMax}
 ---@return table[] {name, areaId, entranceAreaId, minLevel, maxLevel, status = "now"|"soon", lastChance,
@@ -3225,6 +3357,19 @@ function Rec.DungeonOverview(level, settings, rate, player)
                         if q.nextStep and q.nextStep.state ~= "locked" then q.state = "chain" end
                     end
                 end
+                -- No chain in the Journal: the quest database's prerequisites say what opens it.
+                if q.state == "locked" and not q.nextStep and not q.needLevel then
+                    local steps = Rec.PrereqSteps(questId, level, pickSettings)
+                    local id, state = steps.inLog[1], "log"
+                    if not id then id, state = steps.available[1], "available" end
+                    if id then
+                        q.nextStep = {questId = id, name = src.QuestName(id), level = (src.QuestLevels(id)), state = state}
+                        if state == "available" then
+                            q.nextStep.giver, q.nextStep.giverArea = src.StarterName(id), src.StarterArea(id)
+                        end
+                        q.state = "chain"
+                    end
+                end
                 entry.quests[#entry.quests + 1] = q
             end
             local order = {log = 1, available = 2, chain = 3, locked = 4, done = 5}
@@ -3277,16 +3422,21 @@ function Rec.DungeonAdvice(level, settings)
                 lastChance = level >= dg.maxLevel,
                 cleared = ns.Providers and ns.Providers.DungeonCleared and ns.Providers.DungeonCleared(dg.name) or false,
             }
+            -- What the run is made of: its quests you haven't done, and every quest on the way to them
+            -- (`runQuests`); which of its quests each of those opens (`unlocks`); its own quests (`questIds`).
+            entry.chainInLog, entry.runQuests, entry.unlocks, entry.questIds = {}, {}, {}, {}
             local chained = {}
             for _, questId in ipairs(ids) do
-                local qLevel = src.QuestLevels(questId)
+                local qLevel, req = src.QuestLevels(questId)
                 local quest = {questId = questId, name = src.QuestName(questId), level = qLevel}
+                entry.questIds[questId] = true
                 if src.IsCompleted(questId) then
                     entry.done = entry.done + 1
                     entry.total = entry.total + 1
                 elseif src.InLog(questId) then
                     entry.inLog[#entry.inLog + 1] = quest
                     entry.total = entry.total + 1
+                    entry.runQuests[questId] = true
                 elseif Rec.IsCandidate(questId, level, pickSettings) then
                     if src.IsReducedXP(qLevel, level) then
                         -- Too low to be worth a slot in your log for the run.
@@ -3296,18 +3446,52 @@ function Rec.DungeonAdvice(level, settings)
                         quest.giverArea = src.StarterArea(questId)
                         entry.available[#entry.available + 1] = quest
                         entry.total = entry.total + 1
+                        entry.runQuests[questId] = true
                     end
                 elseif not src.IsReducedXP(qLevel, level) then
                     -- Behind a chain: the chain's next step, when you can do it now, is part of the run.
                     local info = dg.details and dg.details[questId]
+                    local found = false
                     for _, step in ipairs(info and info.chain or {}) do
                         if src.QuestExists(step.id) and src.IsForPlayer(step.id) and not src.IsCompleted(step.id) then
+                            found = true
+                            entry.runQuests[questId] = true
+                            entry.runQuests[step.id] = true
                             if not src.InLog(step.id) and not chained[step.id] and Rec.IsCandidate(step.id, level, settings) then
                                 chained[step.id] = true
                                 entry.chain[#entry.chain + 1] = {questId = step.id, name = src.QuestName(step.id),
                                     level = (src.QuestLevels(step.id)), forQuest = quest.name}
                             end
                             break
+                        end
+                    end
+                    -- No chain in the Journal (most quests new in Forever): the quest database's
+                    -- prerequisites say what opens it, from the quests in your log or ones you can pick up.
+                    if not found and req <= level then
+                        local steps = Rec.PrereqSteps(questId, level, settings)
+                        if #steps.inLog + #steps.available > 0 then
+                            entry.runQuests[questId] = true
+                            entry.total = entry.total + 1
+                            for pre in pairs(steps.all) do entry.runQuests[pre] = true end
+                            for pre, opens in pairs(steps.unlocks) do
+                                local list = entry.unlocks[pre] or {}
+                                entry.unlocks[pre] = list
+                                for _, id in ipairs(opens) do list[#list + 1] = id end
+                            end
+                            for _, id in ipairs(steps.inLog) do
+                                if not chained[id] then
+                                    chained[id] = true
+                                    entry.chainInLog[#entry.chainInLog + 1] = {questId = id, name = src.QuestName(id),
+                                        level = (src.QuestLevels(id)), forQuest = quest.name}
+                                end
+                            end
+                            for _, id in ipairs(steps.available) do
+                                if not chained[id] then
+                                    chained[id] = true
+                                    entry.chain[#entry.chain + 1] = {questId = id, name = src.QuestName(id),
+                                        level = (src.QuestLevels(id)), forQuest = quest.name}
+                                end
+                            end
                         end
                     end
                 end
