@@ -700,7 +700,7 @@ local function summary(plan)
     local target = plan.dungeonTarget
     if target then
         local focused = ns.IsRun(target)
-        local n = #(target.available or {}) + #(target.inLog or {}) + #(target.chain or {})
+        local n = #(target.available or {}) + #(target.inLog or {}) + #(target.chain or {}) + #(target.chainInLog or {})
         gap(6)
         addRow({
             bg = focused and "runBg" or "panel", edge = focused and "run" or nil, height = 40, indent = 0,
@@ -1048,14 +1048,16 @@ local function dungeonQuestRow(d, q)
     if q.note then tip[#tip + 1] = c("grey", q.note) end
     if q.state == "chain" then
         local s = q.nextStep
-        tip[#tip + 1] = string.format("Unlocked by a chain: %d of %d steps done.", q.chainDone or 0, q.chainTotal or 0)
+        tip[#tip + 1] = q.chainTotal and string.format("Unlocked by a chain: %d of %d steps done.", q.chainDone or 0, q.chainTotal)
+            or "Unlocked by earlier quests."
         tip[#tip + 1] = (s.state == "log" and "Next step, in your log: " or "Next step: pick up ") .. s.name
             .. (s.giver and (" from " .. s.giver .. (s.giverArea and (", " .. ns.Source.ZoneName(s.giverArea)) or "")) or "")
         tip[#tip + 1] = journal and "Click to see the whole chain in the Dungeon Journal." or "Click to show the next step on the map."
         local stepId, area = s.questId, s.giverArea
         addRow({indent = 1, icon = s.state == "log" and ICON.turnin or ICON.pickup,
             text = questName(s.name, s.level) .. c("grey", "  starts ") .. questName(q.name, q.level),
-            right = c("grey", string.format("step %d/%d", (q.chainDone or 0) + 1, q.chainTotal or 1)), tooltip = tip,
+            right = q.chainTotal and c("grey", string.format("step %d/%d", (q.chainDone or 0) + 1, q.chainTotal)) or nil,
+            tooltip = tip,
             target = s.state == "available" and s.giver or nil,
             onClick = function() open(stepId, area) end})
         return

@@ -93,11 +93,18 @@ function Debug.Text(plan, compact)
         local t = plan.dungeonTarget
         local inRoute = false
         for _, step in ipairs(plan.route or {}) do if step.task.kind == "dungeon" then inRoute = true end end
-        add(string.format("Dungeon target: %s [area %s]%s, %d to pick up, %d chain steps, %d in log, entrance %s%s",
+        add(string.format("Dungeon target: %s [area %s]%s, %d to pick up, %d chain steps (+%d in your log), %d in log, entrance %s%s",
             tostring(t.name), tostring(t.areaId), ns.IsRun(t) and " (your run)" or "",
-            #(t.available or {}), #(t.chain or {}), #(t.inLog or {}),
+            #(t.available or {}), #(t.chain or {}), #(t.chainInLog or {}), #(t.inLog or {}),
             #(ns.Source.DungeonEntrances and ns.Source.DungeonEntrances(t.areaId) or {}) > 0 and "known" or "NOT KNOWN",
             inRoute and ", in the route" or ", NOT in the route"))
+        local steps = {}
+        for _, list in ipairs({t.chainInLog or {}, t.chain or {}}) do
+            for _, c in ipairs(list) do
+                steps[#steps + 1] = string.format("%s [%s] for %s", tostring(c.name), tostring(c.questId), tostring(c.forQuest))
+            end
+        end
+        if #steps > 0 then add("  On the way to it: " .. table.concat(steps, "; ")) end
     end
     if plan.phases then
         local ph = {}

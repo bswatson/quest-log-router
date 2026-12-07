@@ -1046,7 +1046,8 @@ do
     check(byId[1301].state == "log" and byId[1302].state == "available" and byId[1305].state == "done",
         "quests in your log, to pick up, and done")
     check(byId[1303].state == "locked" and byId[1303].why == "level 40", "a quest you're too low for says the level")
-    check(byId[1304].state == "locked" and byId[1304].why == "after Pick me up", "a chain quest says what comes first")
+    check(byId[1304].state == "chain" and byId[1304].why == "after Pick me up" and byId[1304].nextStep.questId == 1302
+        and byId[1304].nextStep.state == "available", "a chain quest says what comes first, and that you can pick it up")
     check(rfd.quests[1].state == "log" and rfd.quests[#rfd.quests].state == "done", "sorted: log, pick up, later, done")
     ns.Providers, Rec.dungeonIndex = nil, nil
 end
@@ -1949,6 +1950,98 @@ do
     for i, step in ipairs(plan2.route) do if step.task.id == "3003:pickup" then got = i end end
     check(added2 == 1 and got and got > 1, "a nearby quest you can take from level 9 is picked up after you get there")
     Rec.zoneIndex = nil
+end
+
+print("A dungeon run whose quests open from quests in your log: those come first (Krol'dok Stronghold)")
+do
+    -- Carving a Path and Break Their Chains (in your log) open Bring Me His Head, which opens A Token of
+    -- Vengeance and It Is Time, Brother..., which opens Eye of Mugg. The Journal lists no chain for them.
+    local KROLDOK = 16842
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
+        [94745] = {name = "Carving a Path", level = 44, req = 38, area = ZONE_A, inLog = true,
+            finisher = {P(300, 0)}, followUps = {94768}},
+        [94748] = {name = "Break Their Chains", level = 44, req = 38, area = ZONE_A, inLog = true,
+            finisher = {P(300, 0)}, followUps = {94768}},
+        [94768] = {name = "Bring Me His Head", level = 46, req = 38, area = ZONE_A, notDoable = true,
+            group = {94745, 94748}, starter = {P(300, 0)}, finisher = {P(300, 0)},
+            objectives = {{text = "Overlord Kilgar's Head", points = {P(350, 50)}}}, followUps = {94975, 95278}},
+        [95278] = {name = "It Is Time, Brother...", level = 45, req = 38, area = ZONE_A, notDoable = true,
+            single = {94768}, starter = {P(300, 0)}, finisher = {P(2500, 0)}},
+        [94968] = {name = "Eye of Mugg", level = 45, req = 40, area = KROLDOK, notDoable = true, dungeon = true,
+            single = {95278}, starter = {P(2500, 0)}, finisher = {P(2500, 0)},
+            objectives = {{text = "Eye of Mugg", points = {P(1200, 900)}}}},
+        [94975] = {name = "A Token of Vengeance", level = 42, req = 38, area = KROLDOK, notDoable = true, dungeon = true,
+            single = {94768}, starter = {P(300, 0)}, finisher = {P(300, 0)}},
+        [95431] = {name = "Rumblings of Discontent", level = 41, req = 38, area = ZONE_A, inLog = true,
+            finisher = {P(1150, 0)}},
+    }}
+    ns.Source = fakeSource(world)
+    ns.Source.DungeonEntrances = function() return {P(1200, 0)} end
+    ns.Providers = {JournalDungeons = function()
+        return {{name = "Krol'dok Stronghold", minLevel = 40, maxLevel = 47, location = "Riverglades", quests = {
+            {id = 94968, name = "Eye of Mugg", chain = {}}, {id = 94975, name = "A Token of Vengeance", chain = {}},
+        }}}
+    end}
+    Rec.dungeonIndex = {}
+    Rec.dungeons = {[KROLDOK] = {name = "Krol'dok Stronghold"}}
+    local list = Rec.DungeonAdvice(44, settings())
+    local target = list and list[1]
+    check(target and target.name == "Krol'dok Stronghold", "the dungeon is at your level")
+    target.areaId = KROLDOK
+    local inLog = {}
+    for _, c in ipairs(target.chainInLog) do inLog[c.questId] = true end
+    check(inLog[94745] and inLog[94748] and #target.chainInLog == 2,
+        "the quests in your log that open its quests are linked to it, from the quest database's prerequisites")
+    check(target.runQuests[94768] and target.runQuests[95278] and target.runQuests[94968] and target.runQuests[94975]
+        and not target.runQuests[95431], "and so is every quest between them, but not unrelated ones nearby")
+    check(Rec.ChooseDungeon({target}).name == "Krol'dok Stronghold", "it counts as a dungeon with quests for you")
+    local overview = Rec.DungeonOverview(44, settings(), nil, nil)
+    local mugg
+    for _, q in ipairs(overview[1].quests) do if q.questId == 94968 then mugg = q end end
+    check(mugg and mugg.state == "chain" and mugg.nextStep.state == "log",
+        "the Dungeons tab shows the quest in your log that leads to it")
+
+    local log = {
+        logEntry(94745, "Carving a Path", 1), logEntry(94748, "Break Their Chains", 1),
+        logEntry(95431, "Rumblings of Discontent", 1),
+    }
+    target.focused = true
+    local tasks = Rec.BuildTasks(log, world.player, 44, settings({followUpDepth = 1}), {}, target)
+    local t = byId(tasks)
+    local head = t["94768:pickup"]
+    local waitsForBoth = false
+    for _, d in ipairs(head and head.after or {}) do
+        if d == "94748:turnin" or d == "94745:turnin" then waitsForBoth = true end
+    end
+    check(head and #head.after == 2 and waitsForBoth,
+        "a follow-up of two quests at once waits for both hand-ins")
+    check(t["94768:turnin"] and t["95278:pickup"] and t["95278:turnin"],
+        "the whole chain is planned, past the usual follow-up depth and however far its hand-in is")
+    check(t["94975:pickup"] and t["94968:pickup"] and not t["94968:turnin"] and not t["94968:obj1"],
+        "the dungeon's quests are picked up on the way; their work is the run")
+    local run = t["dungeon:" .. KROLDOK]
+    local waits = {}
+    for _, d in ipairs(run.after) do waits[d] = true end
+    check(waits["94968:pickup"] and waits["94975:pickup"] and waits["94745:turnin"],
+        "the run waits for its quests and the hand-ins that open them")
+
+    local route = Rec.PlanRunFirst(world.player, tasks, target)
+    local at = {}
+    for i, step in ipairs(route) do at[step.task.id] = i end
+    local dungeonAt = at["dungeon:" .. KROLDOK]
+    check(dungeonAt and at["94745:turnin"] < dungeonAt and at["94768:turnin"] < dungeonAt
+        and at["95278:turnin"] < dungeonAt and at["94968:pickup"] < dungeonAt,
+        "you hand in the chain and pick up the quests before you go in")
+    check(at["95431:turnin"] > dungeonAt, "unrelated quests come after the run")
+
+    -- Without Break Their Chains in your log, Bring Me His Head can't open: nothing past it is planned.
+    world.quests[94748].inLog = false
+    Rec.ClearCaches()
+    local fewer = byId(Rec.BuildTasks({logEntry(94745, "Carving a Path", 1)}, world.player, 44,
+        settings({followUpDepth = 1}), {}, target))
+    check(fewer["94745:turnin"] and not fewer["94768:pickup"] and not fewer["94968:pickup"],
+        "a follow-up that also needs a quest you won't hand in is left out, and what it opens too")
+    ns.Providers, Rec.dungeonIndex, Rec.dungeons = nil, nil, nil
 end
 
 print("Preferring new content and gear can be turned off")

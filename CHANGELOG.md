@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A dungeon run you chose now starts with the quests that open its quests: hand-ins in your log and
+  the follow-ups after them come before the entrance, so you go in with its quests in your log
+  (Krol'dok Stronghold: Carving a Path and Break Their Chains, then Bring Me His Head, then A Token of
+  Vengeance and It Is Time, Brother... for Eye of Mugg). For dungeons new in Forever, whose chains the
+  Dungeon Journal doesn't list, the quest database's prerequisites are used, and the Dungeons tab shows
+  the next step for them too.
+- A follow-up that needs two of your quests handed in (Bring Me His Head) is planned after both.
 - Dead, the route no longer sends you to hand in quests: its first stop is getting back to your body
   ("Run back to your corpse", or "Release your spirit, or wait for a resurrection" before you release),
   and as a ghost the rest of the route is planned from your corpse, not the graveyard. The guide,
