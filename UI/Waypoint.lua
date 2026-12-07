@@ -23,6 +23,7 @@ function Waypoint.Title(stop)
     local first = stop.steps and stop.steps[1]
     if not first then return "Quest Log Router: next stop" end
     local t = first.task
+    if t.kind == "corpse" then return "Quest Log Router - " .. tostring(t.name) end
     local title = "Quest Log Router - " .. (VERBS[t.kind] or "Go") .. ": " .. tostring(t.name or "?")
     if #stop.steps > 1 then title = title .. " (+" .. (#stop.steps - 1) .. " more)" end
     return title

@@ -498,6 +498,10 @@ local function stepTooltip(step)
     if t.kind == "trainer" then
         return {"Train new abilities", "You have new abilities to learn at your class trainer" .. (t.who and (", " .. t.who) or "") .. "."}
     end
+    if t.kind == "corpse" then
+        return {t.name, t.state == "ghost" and "You're a ghost: the route goes on from your corpse once you're alive again."
+            or "You're dead: release and run back here, or take a resurrection. The route goes on from here."}
+    end
     if t.kind == "hearth" then
         return {"Hearth to " .. tostring(t.name), "Use your Hearthstone here: it takes you to " .. tostring(t.name)
             .. " faster than travelling, or lets you hand in finished quests there sooner and free quest log room."}
@@ -607,6 +611,10 @@ local function addStep(step, stop)
         spec.icon = ICON.flight
         spec.text = c("blue", "Learn the flight path") .. (t.who and c("grey", "  " .. t.who) or "")
         spec.onClick = function() openMap(areaId) end
+    elseif t.kind == "corpse" then
+        spec.icon = ICON.objective
+        spec.text = c("warn", tostring(t.name)) .. c("grey", "  then the route")
+        spec.onClick = function() openMap(areaId) end
     elseif t.kind == "hearth" then
         spec.icon = ICON.flight
         spec.text = c("blue", "Hearth to " .. tostring(t.name)) .. c("grey", "  use your Hearthstone")
@@ -678,6 +686,11 @@ local function summary(plan)
     if plan.questLogRoom and plan.questLogRoom <= 0 then
         addRow({text = c("warn", string.format("Quest log full (%d of %d): no new quests suggested. See Quest log.",
             #(plan.log or {}), plan.questLogMax or 0)), height = 18, onClick = function() UI.ShowTab("log") end})
+    end
+    if plan.death then
+        addRow({text = c("warn", plan.death.corpse
+            and "You're dead: back to your body first. The route goes on from there."
+            or "You're dead: get back to your body first (the game won't say where it is)."), height = 18})
     end
     local trip = ns.Transit and ns.Transit.Trip()
     if trip then

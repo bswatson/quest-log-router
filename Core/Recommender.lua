@@ -919,8 +919,9 @@ end
 function Rec.Plan(settings, mark, log, extra, dungeonTarget)
     mark = mark or function() end
     local src = S()
-    -- On a flight, zeppelin or boat: plan from where it lands.
-    local player = (ns.Transit and ns.Transit.Destination()) or src.PlayerPosition()
+    -- On a flight, zeppelin or boat: plan from where it lands. A ghost: from your corpse (Rec.AddCorpseRun).
+    local player = (ns.Transit and ns.Transit.Destination()) or (ns.Death and ns.Death.Corpse())
+        or src.PlayerPosition()
     if not player then return {error = "Your position is unknown here (instance or unmapped area)."} end
     local level = UnitLevel and UnitLevel("player") or 1
     log = log or src.QuestLog()
@@ -1499,6 +1500,63 @@ function Rec.HereFirst(plan, settings)
         route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
         prev = route[i].loc
     end
+    Rec.GroupStops(plan, settings)
+    return true
+end
+
+---------------------------------------------------------------------------------------------------
+-- Dead
+---------------------------------------------------------------------------------------------------
+-- Dead, nothing on the route can be done until you're alive again. The plan starts from your corpse
+-- (Rec.Plan), and the run back is put in front of it as a stop of its own. Quests that are done as a
+-- ghost (Rec.GHOST_QUESTS) keep their place ahead of it: everything else waits.
+
+---Quest ids whose steps can only be done, or are also done, while dead: [questId] = true.
+Rec.GHOST_QUESTS = {}
+
+---The step that gets you back to your body: at the corpse, or where you lie when you haven't released.
+function Rec.CorpseStep(death)
+    local loc = death.corpse
+    if not loc then return nil end
+    local name = death.state == "ghost" and "Run back to your corpse" or "Release your spirit, or wait for a resurrection"
+    return {task = {id = "corpse", kind = "corpse", name = name, state = death.state, alone = true},
+        loc = {x = loc.x, y = loc.y, inst = loc.inst, areaId = loc.areaId}}
+end
+
+---Puts the run back to your corpse first on a finished plan. `death` is ns.Death.Info().
+---@return boolean added
+function Rec.AddCorpseRun(plan, settings, death)
+    if plan.error or not plan.route or not death then return false end
+    plan.death = death
+    local step = Rec.CorpseStep(death)
+    if not step then return false end
+    local from = death.here or step.loc
+    -- Steps of quests done as a ghost, where you are now, come before the corpse; the rest after.
+    local ghost, rest = {}, {}
+    for _, s in ipairs(plan.route) do
+        local id = s.task.questId
+        if death.state == "ghost" and id and Rec.GHOST_QUESTS[id] then ghost[#ghost + 1] = s else rest[#rest + 1] = s end
+    end
+    local route = {}
+    for _, s in ipairs(ghost) do route[#route + 1] = s end
+    route[#route + 1] = step
+    for _, s in ipairs(rest) do route[#route + 1] = s end
+    -- A ghost walks (no flight paths): straight-line travel up to the corpse. The steps after it were
+    -- planned from the corpse, so only the first of them is measured again (ghost steps may have gone first).
+    local prev = from
+    for i = 1, math.min(#route, #ghost + 2) do
+        local s = route[i]
+        if i <= #ghost + 1 then
+            s.travel = s.loc.inst ~= prev.inst and Geo.CROSS_CONTINENT_COST or Geo.Straight(prev, s.loc)
+            s.flight, s.danger = nil, nil
+        else
+            local c, fromNode, toNode = Geo.Leg(prev, s.loc)
+            s.travel = c
+            s.flight = fromNode and {from = fromNode, to = toNode} or nil
+        end
+        prev = s.loc
+    end
+    plan.route = route
     Rec.GroupStops(plan, settings)
     return true
 end

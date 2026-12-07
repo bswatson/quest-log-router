@@ -1520,6 +1520,36 @@ do
     Rec.ClearZoneLevels()
 end
 
+print("Dead: the run back to your corpse comes first, except quests done as a ghost")
+do
+    local Planner = ns.Planner
+    Geo.SetFlightNetwork({})
+    local function turnin(id, x, questId) return {id = id, kind = "turnin", questId = questId, candidates = {P(x, 0)}} end
+    local corpse = P(1000, 0)
+    local function plan()
+        local p = {player = corpse, route = Planner.Plan(corpse, {turnin("near", 1050, 5), turnin("far", 2000, 6),
+            turnin("spirit", 10, 7)}), log = {}}
+        Rec.GroupStops(p, settings({stopRadius = 90}))
+        return p
+    end
+    local p = plan()
+    check(Rec.AddCorpseRun(p, settings({stopRadius = 90}), {state = "ghost", corpse = corpse, here = P(0, 0)}), "added")
+    local ids = {}
+    for _, step in ipairs(p.route) do ids[#ids + 1] = step.task.id end
+    check(ids[1] == "corpse", "the corpse first (" .. table.concat(ids, ",") .. ")")
+    check(p.stops[1].steps[1].task.id == "corpse" and #p.stops[1].steps == 1 and p.stops[1].travel == 1000,
+        "a stop of its own, a straight walk from where the ghost is, even with a hand-in 50 yd away")
+    Rec.GHOST_QUESTS[7] = true
+    p = plan()
+    Rec.AddCorpseRun(p, settings({stopRadius = 90}), {state = "ghost", corpse = corpse, here = P(0, 0)})
+    check(p.route[1].task.id == "spirit" and p.route[2].task.id == "corpse" and p.route[1].travel == 10
+        and p.route[2].travel == 990, "a quest done as a ghost keeps its place before the corpse")
+    Rec.GHOST_QUESTS[7] = nil
+    p = plan()
+    check(not Rec.AddCorpseRun(p, settings({stopRadius = 90}), {state = "ghost", here = P(0, 0)}) and p.death,
+        "the corpse's place unknown: no stop, but the plan knows you're dead")
+end
+
 print("The hearthstone: taken when it saves real travel or empties the quest log sooner")
 do
     local Planner = ns.Planner

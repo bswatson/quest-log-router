@@ -60,6 +60,7 @@ end
 local uiMapByArea = {}
 
 local function uiMapFor(areaId)
+    if not areaId then return nil end
     local m = uiMapByArea[areaId]
     if m == nil then
         m = ZoneDB:GetUiMapIdByAreaId(areaId) or false

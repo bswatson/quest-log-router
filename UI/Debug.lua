@@ -79,6 +79,11 @@ function Debug.Text(plan, compact)
     add(string.format("Level %s. You: %s. Planned from: %s.", tostring(plan.level), place(here), place(plan.player)))
     local trip = ns.Transit and ns.Transit.Trip()
     if trip then add("On a " .. trip.kind .. " to " .. tostring(trip.name)) end
+    local death = plan.death
+    if death then
+        add(string.format("You're %s. Corpse: %s.", death.state == "ghost" and "a ghost" or "dead (not released)",
+            death.corpse and place(death.corpse) or "not known"))
+    end
     add(string.format("Ground speed %.1f yd/s. Flight paths known: %d.", ns.Geo.groundSpeed or 0,
         ns.Flights and ns.Flights.Count() or 0))
     local sets = {}
@@ -118,11 +123,14 @@ function Debug.Text(plan, compact)
     add("")
     add("== Route (" .. #(plan.stops or {}) .. " stops; Shortest Path Forever times the first " .. tostring(s.maxStops) .. ")")
     for i, stop in ipairs(plan.stops or {}) do
-        local flight = stop.flight and string.format(" by flight %s -> %s", tostring(stop.flight.from.name),
+        local flight = stop.crossing and string.format(" across the sea by boat or zeppelin (about %d min)",
+                (stop.travelSeconds or ns.Recommender.OTHER_CONTINENT_SECONDS) / 60)
+            or stop.flight and string.format(" by flight %s -> %s", tostring(stop.flight.from.name),
             tostring(stop.flight.to.name))
             or stop.danger and string.format(" (straight way through %s, mobs around level %d)",
                 tostring(ns.Source.ZoneName(stop.danger.areaId)), stop.danger.level) or ""
-        add(string.format("%d. %s, %s yd from the last stop%s%s", i, place(stop.loc), yd(stop.travel), flight,
+        add(string.format("%d. %s, %s%s%s", i, place(stop.loc),
+            stop.crossing and "on another continent" or (yd(stop.travel) .. " yd from the last stop"), flight,
             stop.eta and string.format(", %.0f s by Shortest Path Forever", stop.eta) or ""))
         for _, step in ipairs(stop.steps) do add("     " .. stepText(step)) end
         for _, u in ipairs(plan.xp and plan.xp.levelUps or {}) do
