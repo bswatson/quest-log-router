@@ -4,6 +4,7 @@
 ## Author: Brian
 ## Version: @project-version@
 ## Category: Quests
+## IconTexture: Interface\AddOns\QuestLogRouter\Icons\Logo
 ## X-License: GPL-3.0
 ## X-Curse-Project-ID: 1848327
 ## Dependencies: Questie
