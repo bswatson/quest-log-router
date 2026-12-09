@@ -313,6 +313,95 @@ local function relocate(start, route, present)
     return improved
 end
 
+-- Puts `step` back into `route` where it adds the least travel, after everything it waits for and before
+-- everything that waits for it. False when there's no such place.
+local function insertCheapest(start, route, step, present)
+    local t = step.task
+    local n = #route
+    local earliest, latest = 1, n + 1
+    local me, waitsFor = {[t.id] = true}, {}
+    for _, dep in ipairs(t.after or {}) do waitsFor[dep] = true end
+    if t.follows then waitsFor[t.follows] = true end
+    for k = 1, n do
+        local other = route[k].task
+        if waitsFor[other.id] then earliest = k + 1 end
+        if k < latest and needs(other, me, present) then latest = k end
+    end
+    local bestAt, bestLoc, bestCost
+    for p = earliest, latest do
+        if not joinedAt(route, p, present) then
+            local prev = p == 1 and start or route[p - 1].loc
+            local nextLoc = route[p] and route[p].loc
+            for _, c in ipairs(t.candidates) do
+                local cost = dist(prev, c) + (nextLoc and (dist(c, nextLoc) - dist(prev, nextLoc)) or 0)
+                if not bestCost or cost < bestCost then bestAt, bestLoc, bestCost = p, c, cost end
+            end
+        end
+    end
+    if not bestAt then return false end
+    table.insert(route, bestAt, {task = t, loc = bestLoc})
+    return true
+end
+
+-- Move one step later, taking along the steps that wait for it. Or-opt can't do this when the steps
+-- waiting for it are spread out: the hand-in of a bounty sits among four pickups at the same port, and
+-- the bounty's kill comes before them, so its four quests' work at the same camp is a second trip
+-- (Andre Firebeard, then back to the pirate cove for Southsea Shakedown and the rest). Moving the kill
+-- to that second trip is only allowed with its hand-in moved after it too, wherever that costs least.
+local function carry(start, route, present)
+    local n = #route
+    local improved = false
+    local i = 1
+    while i <= n do
+        ns.Yield()
+        local step = route[i]
+        if not (step.task.follows and present[step.task.follows]) and not joinedAt(route, i + 1, present) then
+            local before, here = i == 1 and start or route[i - 1].loc, step.loc
+            local after = route[i + 1] and route[i + 1].loc
+            local removeGain = dist(before, here) + (after and (dist(here, after) - dist(before, after)) or 0)
+            -- The first step that waits for it: up to there, Or-opt already moves it.
+            local me, blocker = {[step.task.id] = true}, nil
+            for k = i + 1, n do
+                if needs(route[k].task, me, present) then blocker = k break end
+            end
+            -- The gap past it where the step alone would save the most, if only what waits for it allowed.
+            local bestG, bestDelta
+            for g = (blocker or n + 1) + 1, n + 1 do
+                local a, b = route[g - 1].loc, route[g] and route[g].loc
+                local delta = dist(a, here) + (b and (dist(here, b) - dist(a, b)) or 0) - removeGain
+                if delta < -1 and (not bestDelta or delta < bestDelta) then bestG, bestDelta = g, delta end
+            end
+            if bestG then
+                -- The steps it jumps over that wait for it (or for one of those) come along.
+                local moving, carried = {[step.task.id] = true}, {}
+                for k = i + 1, bestG - 1 do
+                    if needs(route[k].task, moving, present) then
+                        moving[route[k].task.id] = true
+                        carried[#carried + 1] = route[k]
+                    end
+                end
+                local candidate = {}
+                for k = 1, n do
+                    if not moving[route[k].task.id] then candidate[#candidate + 1] = route[k] end
+                    if k == bestG - 1 then candidate[#candidate + 1] = step end
+                end
+                local ok = true
+                for _, c in ipairs(carried) do
+                    if not insertCheapest(start, candidate, c, present) then ok = false break end
+                end
+                if ok and #candidate == n and routeCost(start, candidate) < routeCost(start, route) - 1
+                    and isValid(candidate, present) then
+                    for k = 1, n do route[k] = candidate[k] end
+                    improved = true
+                    i = i - 1 -- something new sits here now
+                end
+            end
+        end
+        i = i + 1
+    end
+    return improved
+end
+
 -- 2-opt: reverse a stretch of the route when that uncrosses it. This is what fixes a route that
 -- heads off one way first and has to come all the way back for something it passed at the start
 -- (Or-opt alone can't, when the skipped work is more than a few steps long). A reversal that would
@@ -558,7 +647,8 @@ function Planner.Plan(start, tasks, keep, seed)
             local a = reselectCandidates(start, route)
             local b = relocate(start, route, present)
             local c = reverse(start, route, present)
-            if not a and not b and not c then break end
+            -- The costlier move, once the others have nothing left to try.
+            if not a and not b and not c and not carry(start, route, present) then break end
         end
         return route
     end

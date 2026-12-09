@@ -486,5 +486,47 @@ do
     tasks[4].after = nil
 end
 
+print("Andre Firebeard: the pickups for the same camp come before the first trip there, not after")
+do
+    -- Brian's route on 2026-12-09 in Tanaris, map % turned into yards (about 70 x 43 yd per %). The
+    -- last plan sent him to Andre at the pirate cove, then to Steamwheedle Port to hand him in, where
+    -- four quests for the same cove are given out: they were picked up there and sent him back.
+    local function T(x, y) return P(x * 70.3, y * 42.7) end
+    local here, cove, port, later = T(61.8, 38.2), T(73.4, 47.1), T(67.0, 22.4), T(63.4, 31.9)
+    local tasks = {
+        {id = "Andre:obj1", candidates = {cove}},
+        {id = "Andre:turnin", candidates = {port}, after = {"Andre:obj1"}},
+        {id = "Next:obj1", candidates = {later}},
+        {id = "Home:turnin", candidates = {T(52.5, 28.4)}, after = {"Next:obj1"}},
+    }
+    local seed = {"Andre:obj1", "Andre:turnin", "Next:obj1", "Home:turnin"}
+    -- The rest of a long route, elsewhere: few enough new steps that the re-plan starts from the old order.
+    for k = 1, 60 do
+        local id = string.format("Far%02d:obj1", k)
+        tasks[#tasks + 1] = {id = id, candidates = {P(-6000 - 100 * k, 3000)}}
+        seed[#seed + 1] = id
+    end
+    for _, q in ipairs({"Hats", "Shakedown", "Shipment", "Spirits"}) do
+        tasks[#tasks + 1] = {id = q .. ":pickup", candidates = {port}}
+        tasks[#tasks + 1] = {id = q .. ":obj1", candidates = {T(72.2, 46.8)}, after = {q .. ":pickup"}}
+        tasks[#tasks + 1] = {id = q .. ":turnin", candidates = {port}, after = {q .. ":obj1"}}
+    end
+    local present = {}
+    for _, t in ipairs(tasks) do present[t.id] = true end
+    local route = Planner.Plan(here, tasks, "Andre:obj1", seed)
+    local pos, text = order(route)
+    print("  plan: " .. text)
+    check(Planner.IsValid(route, present), "every rule kept")
+    check(pos["Hats:pickup"] < pos["Andre:obj1"] and pos["Shipment:pickup"] < pos["Andre:obj1"],
+        "the port's quests are picked up before going to the cove for Andre")
+    local trips, last = 0, nil
+    for _, s in ipairs(route) do
+        local atCove = Geo.Straight(s.loc, cove) < 200
+        if atCove and not last then trips = trips + 1 end
+        last = atCove
+    end
+    check(trips == 1, "one trip to the cove, not two (" .. trips .. ")")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)
