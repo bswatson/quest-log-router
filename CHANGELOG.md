@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Time estimates are closer to real play. Checked against a week of play, the plan's times ran about
+  a third short, almost all of it in ground travel. Walking or riding between stops now counts at
+  1.7 times a straight run, and Quest Log Router learns your own pace from the walks between quests
+  you take and hand in (`/qlr pace` shows it, `/qlr pace reset` forgets it). Flights, boats and
+  hearthstones are timed as before.
+- "Next level in" blends your recent XP rate (now the last three hours of play, after 30 minutes)
+  with the plan's, yours at most half, so a run of hand-ins no longer makes it jump. Standing in one
+  spot for more than two minutes with nothing happening no longer counts as play.
+- The plan's ground speed is the speed you move at most of the time, not the fastest seen, so a
+  moment of a speed boost doesn't make every walk look shorter.
+- Fixed an error when the game hides your AFK flag from addons.
+
 - A dungeon run you chose now starts with the quests that open its quests: hand-ins in your log and
   the follow-ups after them come before the entrance, so you go in with its quests in your log
   (Krol'dok Stronghold: Carving a Path and Break Their Chains, then Bring Me His Head, then A Token of
