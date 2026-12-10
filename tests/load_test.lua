@@ -263,6 +263,27 @@ end
 for line in io.lines("QuestLogRouter.toc") do
     if not line:match("^%s*#") and line:match("%S") then files[#files + 1] = line:gsub("\\", "/"):gsub("%s+$", "") end
 end
+-- The AddOns list shows a question mark unless ## IconTexture names a texture the game can load
+-- (TGA or BLP, power-of-two size) that ships in the package (media/ is left out of releases).
+do
+    local toc = io.open("QuestLogRouter.toc"):read("*a")
+    local icon = toc:match("\n## IconTexture:%s*([^\r\n]+)")
+    check(icon ~= nil, "the TOC sets ## IconTexture")
+    local rel = icon and icon:gsub("\\", "/"):match("^Interface/AddOns/QuestLogRouter/(.+)$")
+    check(rel ~= nil, "the icon is inside the addon folder: " .. tostring(icon))
+    local fh = rel and io.open(rel .. ".tga", "rb")
+    check(fh ~= nil, "the icon file exists as " .. tostring(rel) .. ".tga")
+    if fh then
+        local header = fh:read(18); fh:close()
+        local w, h = header:byte(13) + header:byte(14) * 256, header:byte(15) + header:byte(16) * 256
+        local function pow2(n) while n > 1 and n % 2 == 0 do n = n / 2 end return n == 1 end
+        check(header:byte(3) == 2 and header:byte(17) == 32, "the icon is an uncompressed 32-bit TGA")
+        check(pow2(w) and pow2(h), "the icon is a power-of-two size (" .. w .. "x" .. h .. ")")
+    end
+    local pkg = io.open(".pkgmeta"):read("*a")
+    check(rel and not pkg:find("\n%s*%-%s*" .. rel:match("^[^/]+") .. "%s*\n"), "the icon's folder isn't left out of releases")
+end
+
 for _, file in ipairs(files) do
     local chunk, err = loadfile(file)
     check(chunk ~= nil, "parses " .. file .. (err and (": " .. err) or ""))

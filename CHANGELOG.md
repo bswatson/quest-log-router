@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The AddOns list shows the Quest Log Router book icon instead of a question mark.
 - A dungeon run you chose now starts with the quests that open its quests: hand-ins in your log and
   the follow-ups after them come before the entrance, so you go in with its quests in your log
   (Krol'dok Stronghold: Carving a Path and Break Their Chains, then Bring Me His Head, then A Token of
