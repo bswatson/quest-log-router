@@ -150,6 +150,7 @@ read_globals = {
     "Auctionator",
     "GearQuest",
     "LibQuestieDB",
+    "GetLibQuestieDB",
     "PawnGetItemData",
     "PawnIsInitialized",
     "PawnIsItemAnUpgrade",
