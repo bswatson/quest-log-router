@@ -943,16 +943,26 @@ do
     check(est.questXP == 5000, "quest XP from both hand-ins")
     check(est.kills == 18 and est.mobXP == 18 * 225, "8 kills plus 4 drops at 2.5 kills each")
     check(est.restedBonus == 500 and est.totalXP == 5000 + 4050 + 500, "rested XP doubles kill XP until it runs out")
-    check(math.abs(est.seconds - (120 + 60 + 18 * 20 + 2 * 15)) < 0.01, "time: travel, kills and hand-ins")
+    local walk = (120 + 60) * Rec.TRAVEL_FACTOR -- ground travel takes longer than a straight run
+    check(math.abs(est.seconds - (walk + 18 * 20 + 2 * 15)) < 0.01, "time: travel (at the real pace), kills and hand-ins")
     check(est.toLevel == 20000 and not est.reachesLevel and est.secondsToLevel > est.seconds,
         "time to level from the plan's XP rate")
     est = Rec.EstimateXP(plan, {level = 36, xp = 25000, xpMax = 30000, rested = 0})
     check(est.reachesLevel, "a plan worth more than what's left to level says so")
     local paced = Rec.EstimateXP(plan, {level = 36, xp = 0, xpMax = 1, pace = {secondsPerKill = 40}})
-    check(math.abs(paced.seconds - (120 + 60 + 18 * 40 + 2 * 15)) < 0.01, "your measured kill time replaces the default")
-    check(plan.stops[1].workSeconds == 8 * 40 and plan.stops[1].kills == 8 and plan.stops[1].travelSeconds == 120
+    check(math.abs(paced.seconds - (walk + 18 * 40 + 2 * 15)) < 0.01, "your measured kill time replaces the default")
+    check(plan.stops[1].workSeconds == 8 * 40 and plan.stops[1].kills == 8
+        and math.abs(plan.stops[1].travelSeconds - 120 * Rec.TRAVEL_FACTOR) < 0.01
         and plan.stops[2].workSeconds == 10 * 40 + 2 * 15,
         "each stop keeps its own time there (kills at your pace, hand-ins) apart from the walk")
+    local measured = Rec.EstimateXP(plan, {level = 36, xp = 0, xpMax = 1, travelFactor = 1.2})
+    check(math.abs(measured.seconds - ((120 + 60) * 1.2 + 18 * 20 + 2 * 15)) < 0.01, "your measured travel pace replaces the default")
+    Rec.travelFactor = 2
+    check(math.abs(Rec.TravelSeconds({travel = 700}) - 200) < 0.01, "a learned travel pace is used everywhere")
+    Rec.travelFactor = nil
+    check(math.abs(Rec.TravelSeconds({eta = 90, flight = {}}) - 90) < 0.01, "a flight is timed as it is")
+    check(Rec.TravelSeconds({travel = 50000, crossing = true}) == Rec.OTHER_CONTINENT_SECONDS, "a sea crossing is a flat time")
+    check(math.abs(Rec.TravelSeconds({eta = 25, steps = {{task = {kind = "hearth"}}}}) - 25) < 0.01, "a hearthstone too")
     local weak = {id = 1, name = "Weak dropper", minLevel = 34, maxLevel = 34}
     local good = {id = 2, name = "Good dropper", minLevel = 36, maxLevel = 36}
     local m, per = Rec.DropSource({drops = {weak, good}, dropRates = {[1] = 10, [2] = 50}}, 36)

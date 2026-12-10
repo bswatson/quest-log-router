@@ -64,6 +64,14 @@ local function travelTime(d)
     return duration(d / ns.Geo.groundSpeed)
 end
 
+---How long the trip to a stop takes, as the plan's time estimate counts it (Rec.TravelSeconds: ground
+---travel at the pace you really travel at).
+local function legTimeText(stop)
+    if (stop.travel or 0) >= ns.Geo.CROSS_CONTINENT_COST and not stop.eta then return "another continent" end
+    if not stop.eta and (stop.travel or 0) < 40 then return "here" end
+    return duration(stop.travelSeconds or ns.Recommender.TravelSeconds(stop))
+end
+
 ---The quest log's difficulty colour for a quest of this level (grey, green, yellow, orange, red).
 local function questColor(level)
     if level and level > 0 and GetQuestDifficultyColor then
@@ -783,8 +791,7 @@ local levelUpAt = {} -- stop index -> the level you reach there (from Rec.Estima
 local function renderStop(stops, i)
     local stop = stops[i]
     local place = placeText(stop.loc)
-    -- Shortest Path Forever's time (every way of travelling) when there is one, else Quest Log Router's own.
-    local legTime = stop.eta and duration(stop.eta) or travelTime(stop.travel)
+    local legTime = legTimeText(stop)
     local tip = {place, "Travel from the previous stop: " .. legTime}
     if (stop.workSeconds or 0) > 0 then
         tip[#tip + 1] = "Time here: about " .. duration(stop.workSeconds)
@@ -1496,7 +1503,7 @@ local function renderDetail(plan)
             local i = sel.index
             dText(c("dim", "STOP " .. i), "label", 4)
             dText(c("head", placeText(stop.loc)), "heading", 4)
-            local legTime = stop.eta and duration(stop.eta) or travelTime(stop.travel or 0)
+            local legTime = legTimeText(stop)
             dText(c("grey", legTime .. " to get there" .. ((stop.workSeconds or 0) > 0 and (" · " .. duration(stop.workSeconds) .. " there") or "")), "small", 12)
             for _, step in ipairs(stop.steps) do
                 local t = step.task

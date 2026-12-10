@@ -325,19 +325,22 @@ local function computePlan(force)
             end
             mark("travel times")
         end
-        -- What the plan is worth, and how soon it gets you to the next level.
+        -- What the plan is worth, and how soon it gets you to the next level. Ground travel is timed at
+        -- the pace you really travel at, once it's measured (Data/Pace.lua).
+        local travel = ns.Pace.TravelCalibration()
+        Rec.travelFactor = travel and travel.travelFactor or nil
         local me = {
             level = plan.level, xp = UnitXP("player"), xpMax = UnitXPMax("player"),
             rested = GetXPExhaustion and GetXPExhaustion() or 0,
             pace = ns.Pace.Calibration(),
         }
         plan.xp = Rec.EstimateXP(plan, me)
-        -- The headline: how long to the next level, and to the next dungeon you can't run yet. Your own
-        -- recent XP rate (everything you earned over the last hour of play) once there is enough of it;
-        -- until then the plan's estimate.
-        local recent, minutes = ns.Pace.RecentRate()
-        plan.rate = recent and {xpPerHour = recent, source = "recent", minutes = minutes}
-            or {xpPerHour = plan.xp.xpPerHour, source = "plan", minutes = minutes}
+        -- The headline: how long to the next level, and to the next dungeon you can't run yet. The plan's
+        -- estimate, blended with your own recent XP rate (everything you earned over the last few hours of
+        -- play) once there is enough of it.
+        local rate, source = ns.Pace.BlendedRate(plan.xp.xpPerHour)
+        local _, minutes = ns.Pace.RecentRate()
+        plan.rate = {xpPerHour = rate, source = source, minutes = minutes}
         plan.nextLevelIn = Rec.TimeToLevel(plan.level + 1, plan.rate, me)
         plan.nextDungeon = Rec.NextDungeon(plan.level)
         if plan.nextDungeon then
@@ -515,16 +518,35 @@ local function gearChanged()
 end
 
 
--- Flights are weighed against how fast you move on the ground, so learn that as you play: the
--- fastest speed seen this session, outside flights and water (7 running, more once mounted).
+-- Flights are weighed against how fast you move on the ground, so learn that as you play: the speed
+-- you move at most often this session, outside flights and water (7 running, more once mounted). The
+-- most common speed, not the fastest: a moment of a speed boost shouldn't make the whole plan think
+-- you travel faster. Never below a run.
+local SPEED_SAMPLES = 60
+local speedSamples = {}
+local function typicalSpeed()
+    local count, best = {}, nil
+    for _, v in ipairs(speedSamples) do
+        count[v] = (count[v] or 0) + 1
+        if not best or count[v] > count[best] or (count[v] == count[best] and v > best) then best = v end
+    end
+    return best
+end
+
 local function sampleGroundSpeed()
     if not GetUnitSpeed or (UnitOnTaxi and UnitOnTaxi("player")) or (IsSwimming and IsSwimming()) then return end
     local speed = GetUnitSpeed("player")
-    if speed and not isSecret(speed) and speed > ns.Geo.groundSpeed + 0.5 and speed < 20 then
-        ns.Geo.SetGroundSpeed(speed)
+    if not speed or isSecret(speed) or speed < 1 or speed >= 20 then return end -- standing, or not on the ground
+    speedSamples[#speedSamples + 1] = math.floor(speed * 2 + 0.5) / 2
+    while #speedSamples > SPEED_SAMPLES do table.remove(speedSamples, 1) end
+    if #speedSamples < 5 then return end
+    local typical = math.max(7, typicalSpeed())
+    if math.abs(typical - ns.Geo.groundSpeed) >= 0.5 then
+        ns.Geo.SetGroundSpeed(typical)
         ns.ScheduleRefresh(0.5)
     end
 end
+ns.SampleGroundSpeed = sampleGroundSpeed
 
 local function loadFlightNetwork()
     ns.Geo.SetFlightNetwork(ns.Flights.KnownNodes())
@@ -538,7 +560,7 @@ NewTicker(4, function()
     if ns.Transit.Sample(here) then ns.ScheduleRefresh(0.1) end
     local riding = ns.Transit.Destination() or (UnitOnTaxi and UnitOnTaxi("player"))
     if not riding then ns.Places.Record(here) end
-    ns.Pace.Tick()
+    ns.Pace.Tick(here, riding and true or false)
     -- While riding, the plan already starts where the ride lands: don't chase your position.
     -- A ghost: the plan starts at your corpse, wherever you run.
     if not ns.PlanWanted() or not lastPlanPos or riding or ns.Death.State() == "ghost" then return end
@@ -607,6 +629,10 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
                 .. (who == "QuestLogRouter" and " /qlr errors keeps the details." or " That's not Quest Log Router."))
         end
         return
+    end
+    -- Each quest taken or handed in ends one walk and starts the next: how fast you really travel.
+    if (event == "QUEST_TURNED_IN" or event == "QUEST_ACCEPTED") and ns.state.ready then
+        ns.Safe("travel pace", function() ns.Pace.OnQuestEvent(Source.PlayerPosition(), ns.Geo.groundSpeed) end)()
     end
     if ns.Debug and ns.settings.debugLog and ns.state.ready then
         ns.Safe("debug log", function()
@@ -1032,7 +1058,8 @@ SlashCmdList.QUESTLOGROUTER = function(msg)
     elseif cmd == "pace" then
         if arg == "reset" then
             ns.Pace.Reset()
-            print("kill timing forgotten; it will be learned again from your next fights.")
+            ns.Pace.ResetTravel()
+            print("kill timing and travel pace forgotten; they will be learned again as you play.")
         else
             local p, seen = ns.Pace.Calibration()
             if p then
@@ -1041,6 +1068,14 @@ SlashCmdList.QUESTLOGROUTER = function(msg)
             else
                 print(string.format("timed %d fight(s) so far; estimates use %d s a kill until there are 5.",
                     seen, Rec.SECONDS_PER_KILL))
+            end
+            local t, walks = ns.Pace.TravelCalibration()
+            if t then
+                print(string.format("from your last %d walks between quests: travel takes %.1fx a straight run at %.1f yd/s.",
+                    t.walks, t.travelFactor, ns.Geo.groundSpeed))
+            else
+                print(string.format("timed %d walk(s) between quests so far; travel is counted at %.1fx a straight run until there are 8.",
+                    walks, Rec.TRAVEL_FACTOR))
             end
         end
     elseif cmd == "errors" then

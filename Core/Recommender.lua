@@ -2478,6 +2478,16 @@ Rec.SECONDS_PER_PICKUP = 15      -- gather or interact with one thing on the gro
 Rec.SECONDS_PER_TALK = 15        -- each pickup and hand-in
 Rec.SECONDS_PER_ESCORT = 240     -- walking alongside an escort to where it ends
 Rec.DROP_KILLS_PER_ITEM = 2.5    -- kills per quest item that drops from mobs (about a 40% drop rate)
+-- Travel on the ground takes longer than a straight run at your speed: paths around hills and water,
+-- finding the next spawn, looting, eating. Measured on real play (Dec 2026, levels 38-45: about 4 yd/s
+-- in a straight line against 7 running) and learned from yours once there's enough (Data/Pace.lua).
+-- Only the time estimates use it; routing still compares straight-line costs.
+Rec.TRAVEL_FACTOR = 1.7
+Rec.travelFactor = nil -- your measured factor, set before each plan; nil uses TRAVEL_FACTOR
+
+function Rec.TravelFactor()
+    return Rec.travelFactor or Rec.TRAVEL_FACTOR
+end
 
 -- Mob XP in the original game: 45 + 5 x your level for a mob your level, more for higher mobs,
 -- less for lower ones down to grey (no XP). "Zero difference" is how many levels below you a mob
@@ -2567,7 +2577,7 @@ function Rec.StepXP(t, level, perKill)
     if t.escort then return 0, 0, Rec.SECONDS_PER_ESCORT, 0 end
     if t.shuttle then
         -- Each one is a round trip to the quest's NPC.
-        return 0, 0, n * (2 * t.shuttle.yards / Geo.groundSpeed + Rec.SECONDS_PER_PICKUP), 0
+        return 0, 0, n * (2 * t.shuttle.yards / Geo.groundSpeed * Rec.TravelFactor() + Rec.SECONDS_PER_PICKUP), 0
     end
     if need and need.kind == "kill" then
         local mob = lowestLevelMob(need.mobs, level)
@@ -2700,20 +2710,36 @@ function Rec.PolishForXP(start, route, player, perKill, slack)
     return route, moved
 end
 
+---Seconds to reach a stop from the one before. A walk or ride on the ground takes `factor` (default
+---Rec.TravelFactor()) times the straight run, whether the straight run comes from Quest Log Router or from
+---Shortest Path Forever (whose times are straight lines too). A flight, a boat or a hearthstone is
+---timed as it is.
+function Rec.TravelSeconds(stop, factor)
+    factor = factor or Rec.TravelFactor()
+    local travel = stop.eta or (stop.travel or 0) / Geo.groundSpeed
+    if stop.crossing and not stop.eta then return Rec.OTHER_CONTINENT_SECONDS end
+    if (stop.travel or 0) >= Geo.CROSS_CONTINENT_COST and not stop.eta then return 0 end
+    if stop.crossing or stop.flight then return travel end
+    local first = stop.steps and stop.steps[1]
+    if first and first.task and first.task.kind == "hearth" then return travel end
+    return travel * factor
+end
+
 ---@param plan table with stops (Rec.Plan)
 ---@param player table {level, xp, xpMax, rested} from the game
 ---@return table {questXP, mobXP, restedBonus, totalXP, seconds, xpPerHour, toLevel, secondsToLevel?, levelUps}
 ---player.pace (optional): your measured numbers (Data/Pace.lua); its secondsPerKill replaces the default.
+---player.travelFactor (optional): how much longer ground travel takes than a straight run (Rec.TravelFactor()).
 ---Levels are counted as you go: each step is worth what it gives at the level you'll be by then.
 function Rec.EstimateXP(plan, player)
     local level = player.level
     local est = {questXP = 0, mobXP = 0, restedBonus = 0, seconds = 0, kills = 0, pace = player.pace, levelUps = {}}
     local perKill = player.pace and player.pace.secondsPerKill or Rec.SECONDS_PER_KILL
+    local factor = player.travelFactor or Rec.TravelFactor()
+    est.travelFactor = factor
     local xp, xpMax = player.xp or 0, player.xpMax
     for i, stop in ipairs(plan.stops or {}) do
-        local travel = stop.eta or (stop.travel or 0) / Geo.groundSpeed
-        if stop.crossing and not stop.eta then travel = Rec.OTHER_CONTINENT_SECONDS
-        elseif (stop.travel or 0) >= Geo.CROSS_CONTINENT_COST and not stop.eta then travel = 0 end
+        local travel = Rec.TravelSeconds(stop, factor)
         est.seconds = est.seconds + travel
         -- The time spent at the stop itself: talking, killing, collecting. Kept on the stop so the
         -- window can show how long each area of the route takes, not just the walk there.

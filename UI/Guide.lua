@@ -307,7 +307,7 @@ function Guide.Update(plan)
         line(T("dim", "Nothing planned nearby."), nil, "body", 4)
         line(T("mute", "Open the planner for where to go next."), nil, "small", 6)
     else
-        local away = stop.eta or ((stop.travel or 0) / ns.Geo.groundSpeed)
+        local away = stop.travelSeconds or ns.Recommender.TravelSeconds(stop)
         local there = (stop.workSeconds or 0) > 0 and (" · " .. duration(stop.workSeconds) .. " there") or ""
         line(T("blue", "NOW"), (away < 20 and "here" or (duration(away) .. " away")) .. there, "label", 3)
         if stop.flight then
@@ -337,7 +337,7 @@ function Guide.Update(plan)
                 rule()
                 line(T("mute", "THEN"), nil, "label", 3)
                 for _, s in ipairs(after) do
-                    local t = s.eta or ((s.travel or 0) / ns.Geo.groundSpeed)
+                    local t = s.travelSeconds or ns.Recommender.TravelSeconds(s)
                     line((s.flight and T("blue", "Fly ") or "") .. T("dim", placeName(s.loc)) .. "  " .. T("mute", stopSummary(s)),
                         duration(t), "small", 4)
                 end

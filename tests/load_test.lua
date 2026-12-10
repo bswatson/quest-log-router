@@ -646,15 +646,71 @@ onEvent(eventFrame, "CHAT_MSG_COMBAT_XP_GAIN")
 pump()
 check(ns.state.plan ~= planBeforeKill, "a kill re-plans")
 
--- Your real XP rate: 30 XP every 4 seconds of play for 16 minutes = 27,000 XP an hour.
-check(ns.Pace.RecentRate() == nil, "no recent rate before 15 minutes of play")
-for _ = 1, 241 do
+-- Your real XP rate: 30 XP every 4 seconds of play for 31 minutes = 27,000 XP an hour.
+check(ns.Pace.RecentRate() == nil, "no recent rate before 30 minutes of play")
+local walkX = 0
+for _ = 1, 466 do
     gameTime = gameTime + 4
     playerXP = playerXP + 30
-    ns.Pace.Tick()
+    walkX = walkX + 20
+    ns.Pace.Tick({x = walkX, y = 0, inst = 0}, false)
 end
 local rate, minutes = ns.Pace.RecentRate()
-check(rate and math.abs(rate - 27000) < 1 and minutes >= 15, "your recent XP rate is measured from play")
+check(rate and math.abs(rate - 27000) < 1 and minutes >= 30, "your recent XP rate is measured from play")
+-- Standing in one spot with nothing happening stops counting as play after two minutes.
+for _ = 1, 150 do
+    gameTime = gameTime + 4
+    ns.Pace.Tick({x = walkX, y = 0, inst = 0}, false)
+end
+local _, minutesAfter = ns.Pace.RecentRate()
+check(math.abs(minutesAfter - minutes - 2) < 0.2, string.format("ten minutes standing still count as two (%.1f)", minutesAfter - minutes))
+-- WoW Forever can hide your AFK flag from addons: that's not an error.
+issecretvalue, UnitIsAFK = function() return true end, function() return true end
+local okSecret = pcall(ns.Pace.Tick, {x = walkX + 10, y = 0, inst = 0}, false)
+issecretvalue, UnitIsAFK = nil, nil
+check(okSecret, "a hidden AFK flag doesn't break the XP rate")
+local blended, source = ns.Pace.BlendedRate(17000)
+check(source == "recent" and blended > 17000 and blended < 27000 * 0.5 + 17000 * 0.5 + 1,
+    string.format("the headline blends your rate with the plan's, yours at most half (%.0f)", blended))
+
+-- Ground speed: the speed you move at most of the time, not a moment of a speed boost.
+local unitSpeed = 7
+GetUnitSpeed = function() return unitSpeed end
+for _ = 1, 20 do ns.SampleGroundSpeed() end
+unitSpeed = 14
+for _ = 1, 3 do ns.SampleGroundSpeed() end
+check(ns.Geo.groundSpeed == 7, "a short speed boost doesn't change the plan's ground speed")
+for _ = 1, 40 do ns.SampleGroundSpeed() end
+check(ns.Geo.groundSpeed == 14, "riding most of the time does")
+unitSpeed = 0
+ns.SampleGroundSpeed()
+check(ns.Geo.groundSpeed == 14, "standing still doesn't count")
+GetUnitSpeed = nil
+ns.Geo.SetGroundSpeed(7)
+
+-- Travel pace: walks between quests, timed against a straight run.
+check(ns.Pace.TravelCalibration() == nil, "no travel pace before any walks")
+local function walk(yards, seconds, flight)
+    local x0 = walkX
+    ns.Pace.OnQuestEvent({x = x0, y = 0, inst = 0}, 7)
+    local steps = seconds / 4
+    for k = 1, steps do
+        gameTime = gameTime + 4
+        playerXP = playerXP + 1
+        ns.Pace.Tick({x = x0 + yards * k / steps, y = 0, inst = 0}, flight and k == 2)
+    end
+    walkX = x0 + yards
+end
+for _ = 1, 8 do walk(700, 200) end -- 700 yd is 100 s at 7 yd/s; it took 200 (15 s of that the hand-in)
+walk(3000, 120, true)                 -- a flight: not a walk
+walk(40, 60)                          -- too short to count
+ns.Pace.OnQuestEvent({x = walkX, y = 0, inst = 0}, 7)
+local travel = ns.Pace.TravelCalibration()
+check(travel and travel.walks == 8 and math.abs(travel.travelFactor - 1.85) < 0.01,
+    string.format("travel pace learned from walks between quests (%.2fx)", travel and travel.travelFactor or -1))
+SlashCmdList.QUESTLOGROUTER("refresh")
+pump()
+check(ns.state.plan.xp and math.abs(ns.state.plan.xp.travelFactor - 1.85) < 0.01, "the plan's time estimate uses your travel pace")
 
 -- The bank: read when it opens; a quest item you have enough of there is fetched, not farmed.
 C_Container = {
