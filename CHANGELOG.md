@@ -47,6 +47,11 @@
   along with Land of Giants). "Help ... reach" and "...'s Escape" objectives now count as escorts.
 - A quest left out because its work is inside a dungeon now names the dungeon ("done in Scarlet
   Monastery: Beginnings of the Undead Threat"), not only the objective.
+- Quests given out where you hand in a bounty are picked up before you go after it, when their work is
+  in the same place. Taking WANTED: Andre Firebeard in Gadgetzan used to send you to the pirate cove for
+  Andre, then to Steamwheedle Port to hand him in and pick up Southsea Shakedown, Stoley's Shipment and
+  Pirate Hats Ahoy!, then back to the cove for those. Now Steamwheedle Port comes first and the cove is
+  one trip.
 
 ## 1.0.0
 
