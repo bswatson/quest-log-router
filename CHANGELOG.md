@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - Time estimates are closer to real play. Checked against a week of play, the plan's times ran about
   a third short, almost all of it in ground travel. Walking or riding between stops now counts at
@@ -13,7 +13,6 @@
 - The plan's ground speed is the speed you move at most of the time, not the fastest seen, so a
   moment of a speed boost doesn't make every walk look shorter.
 - Fixed an error when the game hides your AFK flag from addons.
-
 - The AddOns list shows the Quest Log Router book icon instead of a question mark.
 - A dungeon run you chose now starts with the quests that open its quests: hand-ins in your log and
   the follow-ups after them come before the entrance, so you go in with its quests in your log
@@ -28,6 +27,14 @@
   arrows and TomTom point at the corpse until you're alive again.
 - /qlr debug shows a stop on another continent as "across the sea by boat or zeppelin" instead of
   "50000 yd from the last stop".
+- Quests given out where you hand in a bounty are picked up before you go after it, when their work is
+  in the same place. Taking WANTED: Andre Firebeard in Gadgetzan used to send you to the pirate cove for
+  Andre, then to Steamwheedle Port to hand him in and pick up Southsea Shakedown, Stoley's Shipment and
+  Pirate Hats Ahoy!, then back to the cove for those. Now Steamwheedle Port comes first and the cove is
+  one trip.
+
+## 1.1.0
+
 - No more routes through zones far above your level: a walk that would cross one (Redridge to Badlands
   through Burning Steppes at level 40) flies around it on flight paths you know, or the stop warns you
   to go around. Flight paths in such zones are no longer added as stops to learn on the way.
@@ -47,11 +54,6 @@
   along with Land of Giants). "Help ... reach" and "...'s Escape" objectives now count as escorts.
 - A quest left out because its work is inside a dungeon now names the dungeon ("done in Scarlet
   Monastery: Beginnings of the Undead Threat"), not only the objective.
-- Quests given out where you hand in a bounty are picked up before you go after it, when their work is
-  in the same place. Taking WANTED: Andre Firebeard in Gadgetzan used to send you to the pirate cove for
-  Andre, then to Steamwheedle Port to hand him in and pick up Southsea Shakedown, Stoley's Shipment and
-  Pirate Hats Ahoy!, then back to the cove for those. Now Steamwheedle Port comes first and the cove is
-  one trip.
 
 ## 1.0.0
 
