@@ -528,5 +528,44 @@ do
     check(trips == 1, "one trip to the cove, not two (" .. trips .. ")")
 end
 
+print("Complete hand-ins a short walk away come before the route leaves (Un'Goro Soil in Thunder Bluff)")
+do
+    -- You stand in town (0,0). Two quests are complete: R hands in 250 yd away (its follow-up R2 is
+    -- picked up from the same NPC and handed in nearby), S 300 yd the other way. Work at F (-2000,0)
+    -- and X (2500,0) makes "F first, town on the way to X" the shortest route by a little.
+    local tasks = {
+        {id = "F:obj1", kind = "objective", candidates = {P(-2000, 0)}},
+        {id = "X:obj1", kind = "objective", candidates = {P(2500, 0)}},
+        {id = "R:turnin", kind = "turnin", ready = true, candidates = {P(250, 0)}},
+        {id = "R2:pickup", kind = "pickup", candidates = {P(250, 0)}, after = {"R:turnin"}, follows = "R:turnin"},
+        {id = "R2:turnin", kind = "turnin", candidates = {P(200, 150)}, after = {"R2:pickup"}},
+        {id = "S:turnin", kind = "turnin", ready = true, candidates = {P(-300, 0)}},
+        {id = "Far:turnin", kind = "turnin", ready = true, candidates = {P(-1900, 0)}},
+        {id = "Not:turnin", kind = "turnin", candidates = {P(150, 0)}, after = {"X:obj1"}},
+    }
+    local present = {}
+    for _, t in ipairs(tasks) do present[t.id] = true end
+    local route = Planner.Plan(P(0, 0), tasks, "F:obj1", {"F:obj1", "Far:turnin", "S:turnin", "R:turnin", "R2:pickup", "R2:turnin", "X:obj1", "Not:turnin"})
+    local pos, ids = order(route)
+    print("  plan: " .. ids)
+    check(Planner.IsValid(route, present), "every rule kept")
+    check(pos["R:turnin"] <= 4 and pos["S:turnin"] <= 4, "both nearby hand-ins come first (" .. ids .. ")")
+    check(pos["R2:pickup"] == pos["R:turnin"] + 1, "the follow-up picked up from the same NPC comes with it")
+    check(pos["R2:turnin"] < pos["F:obj1"], "and the follow-up handed in nearby is done before leaving town")
+    check(pos["Far:turnin"] > pos["S:turnin"], "a complete hand-in far away is left to the route")
+    check(pos["Not:turnin"] > pos["X:obj1"], "an unfinished quest's hand-in in town still waits for its work")
+    -- On a finished route that later steps reordered, too.
+    local moved = {
+        {task = {id = "F:obj1", kind = "objective"}, loc = P(-2000, 0)},
+        {task = {id = "R:turnin", kind = "turnin", ready = true}, loc = P(250, 0)},
+        {task = {id = "R2:pickup", kind = "pickup", follows = "R:turnin"}, loc = P(250, 0)},
+    }
+    local fixed, changed = Planner.HereFirst(P(0, 0), moved)
+    check(changed and fixed[1].task.id == "R:turnin" and fixed[2].task.id == "R2:pickup",
+        "a nearby hand-in moved later after planning comes first again, with its follow-up")
+    local _, again = Planner.HereFirst(P(0, 0), fixed)
+    check(not again, "and nothing moves when it's already first")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)
