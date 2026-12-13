@@ -363,7 +363,20 @@ check(plan.nextLevelIn and plan.nextLevelIn > 0, "time to the next level is work
 check(plan.dungeonTarget and plan.dungeonTarget.name == "Wailing Caverns", "the dungeon at your level is the one to run")
 -- TomTom: a waypoint on the next stop, moved on (and the old one removed) when the stop changes.
 check(pcall(ns.Waypoint.Update, plan), "no TomTom installed: the waypoint step is skipped quietly")
+local savedAddOns = C_AddOns
 do
+    -- Shortest Path Forever's stand-in in the TomTom global (TomTom not installed): a waypoint there would start a
+    -- one-stop journey in place of the route Quest Log Router handed Shortest Path Forever.
+    local standInCalls = 0
+    C_AddOns = {IsAddOnLoaded = function(name) return name ~= "TomTom" end}
+    TomTom = {AddWaypoint = function() standInCalls = standInCalls + 1; return {} end, RemoveWaypoint = function() end}
+    check(ns.Providers.TomTom() == nil, "a stand-in in the TomTom global isn't TomTom")
+    ns.Waypoint.Update(plan)
+    check(standInCalls == 0, "TomTom not installed: no waypoint goes to Shortest Path Forever's stand-in, so the route isn't cut to one stop")
+    TomTom = nil
+end
+do
+    C_AddOns = {IsAddOnLoaded = function() return true end}
     local added, removed, nextUid = {}, {}, 0
     TomTom = {
         AddWaypoint = function(_, map, x, y, opts) nextUid = nextUid + 1; added[#added + 1] = {map = map, x = x, y = y, opts = opts, uid = nextUid}; return nextUid end,
@@ -382,6 +395,22 @@ do
     check(removed[2] == 2, "turning it off removes Quest Log Router's waypoint")
     ns.settings.tomtom = true
     TomTom = nil
+end
+C_AddOns = savedAddOns
+
+-- Cleared dungeons: the Dungeon Journal records each final boss you kill in its per-character saved variables.
+if not MINIMAL then
+    check(ns.Providers.DungeonCleared("Wailing Caverns") == false, "a dungeon the Dungeon Journal has no kill for isn't cleared")
+    ForeverDungeonJournalCharacterDB = {rpgKills = {["Wailing Caverns"] = true}}
+    check(ns.Providers.DungeonCleared("Wailing Caverns") == true, "a dungeon whose last boss the Dungeon Journal saw die is cleared")
+    check(ns.Providers.DungeonCleared("The Deadmines") == false, "other dungeons stay uncleared")
+    ForeverDungeonJournalCharacterDB = {rpgKills = "broken"}
+    check(ns.Providers.DungeonCleared("Wailing Caverns") == false, "odd saved data reads as not cleared, without an error")
+    ForeverDungeonJournalCharacterDB = nil
+else
+    ForeverDungeonJournalCharacterDB = {rpgKills = {["Wailing Caverns"] = true}}
+    check(ns.Providers.DungeonCleared("Wailing Caverns") == false, "no Dungeon Journal: nothing reads as cleared")
+    ForeverDungeonJournalCharacterDB = nil
 end
 
 -- The target button: who or what your next stop is about.

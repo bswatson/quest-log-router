@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Dungeons you've cleared are now recognised: Quest Log Router reads the final-boss kills the Dungeon
+  Journal records for your character, so the Dungeons tab marks them "cleared" and the dungeon pick
+  passes over a cleared dungeon with no quests left for you. Before, it asked the Dungeon Journal for a
+  function it doesn't have, so nothing ever counted as cleared.
+- Without TomTom installed, the "TomTom arrow" setting no longer cuts your Shortest Path Forever route
+  down to one stop. Shortest Path Forever stands in for TomTom when it isn't installed, and the waypoint
+  Quest Log Router set there replaced the whole route. Only the real TomTom gets a waypoint now.
+
 ## 1.2.0
 
 - Time estimates are closer to real play. Checked against a week of play, the plan's times ran about
