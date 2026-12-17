@@ -989,13 +989,14 @@ local function renderZones(plan)
             for _, zone in ipairs(zones) do
                 local range = zone.minLevel == zone.maxLevel and tostring(zone.minLevel) or (zone.minLevel .. "-" .. zone.maxLevel)
                 local extra = {}
+                if zone.dungeon then extra[#extra + 1] = c("grey", "dungeon") end
                 if zone.here then extra[#extra + 1] = c("green", "you're here") end
                 if zone.newCount and zone.newCount > 0 then extra[#extra + 1] = c("new", zone.newCount .. " new") end
                 if zone.onRoute then extra[#extra + 1] = c("grey", "on your route") end
                 if zone.otherContinent then extra[#extra + 1] = c("grey", "other continent") end
-                local areaId = zone.areaId
+                local areaId = zone.mapAreaId or zone.areaId
                 gap(6)
-                addRow({bg = "panel", icon = ICON.zone, iconSize = 22, height = 44, font = "heading",
+                addRow({bg = "panel", icon = zone.dungeon and (ICON.dungeon or ICON.zone) or ICON.zone, iconSize = 22, height = 44, font = "heading",
                     text = c("white", zone.name) .. "\n" .. c("grey", string.format("%d quests, level %s", zone.count, range)
                         .. (zone.levelIn and (" · a level in " .. duration(zone.levelIn)) or ""))
                         .. (#extra > 0 and ("\n" .. table.concat(extra, ", ")) or ""),
@@ -1009,7 +1010,8 @@ local function renderZones(plan)
                         string.format("Getting there: about %s. XP an hour counts it, and the walking between the zone's quests.",
                             duration(zone.travel or 0)),
                         "Quests you've outlevelled by the time you get to them count for less.",
-                        "Click to open its map."},
+                        "Click to open its map.",
+                        zone.dungeon and "Dungeon quests, wherever you pick them up. Kill XP is a group of five's share." or nil},
                     onClick = function() openMap(areaId) end})
             end
         end

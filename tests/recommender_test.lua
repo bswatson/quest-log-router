@@ -508,6 +508,14 @@ do
     check(Rec.dungeonIndex[RFK] and #Rec.dungeonIndex[RFK] == 3, "quests under a dungeon's alternative id count for the dungeon")
     check(Rec.dungeonIndex[TRAM] == nil, "a place with no dungeon quests is not a dungeon")
     check(Rec.dungeonIndex[MC] == nil, "raid quests are left out")
+    -- Where next: dungeon quests are listed under their dungeon, not the zone you pick them up in.
+    runCoroutine(Rec.BuildZoneSummaryAsync, 35, settings({includeDungeons = true}))
+    local byArea = {}
+    for _, z in ipairs(Rec.zoneSummary.zones) do byArea[z.areaId] = z end
+    check(byArea[RFD] and byArea[RFD].dungeon and byArea[RFD].count == 3,
+        "a dungeon is its own entry in where next, with the quests you can pick up for it")
+    check(byArea[17] and byArea[17].maxLevel < 37, "its quests aren't counted again in the zone they're picked up in")
+    Rec.zoneSummary = nil
 
     local list = Rec.DungeonAdvice(32, settings())
     local byId = {}

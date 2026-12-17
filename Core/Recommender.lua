@@ -3063,7 +3063,8 @@ function Rec.ZoneQuestWalk(questId, areaId, from)
     return yards, at
 end
 
-function Rec.ZoneRun(quests, level, perKill, areaId)
+function Rec.ZoneRun(quests, level, perKill, areaId, killShare)
+    killShare = killShare or 1
     local src = S()
     local at -- where you are: nowhere yet (getting to the zone isn't counted)
     local walkSpeed = math.max(1, Geo.groundSpeed or 7) / Rec.TravelFactor()
@@ -3089,12 +3090,12 @@ function Rec.ZoneRun(quests, level, perKill, areaId)
             for _, need in ipairs(needs) do
                 if need.kind == "kill" and #need.mobs > 0 then
                     local mob = lowestLevelMob(need.mobs, L)
-                    gained = gained + per * Rec.MobXP(mob.maxLevel, L, mob.elite)
+                    gained = gained + per * Rec.MobXP(mob.maxLevel, L, mob.elite) * killShare
                     seconds = seconds + per * perKill
                 elseif need.kind == "item" and #(need.drops or {}) > 0 then
                     local mob, perItem = Rec.DropSource(need, L)
                     local k = math.ceil(per * perItem)
-                    if mob then gained = gained + k * Rec.MobXP(mob.maxLevel, L, mob.elite) end
+                    if mob then gained = gained + k * Rec.MobXP(mob.maxLevel, L, mob.elite) * killShare end
                     seconds = seconds + k * perKill
                 end
             end
@@ -3115,41 +3116,62 @@ end
 -- zone listed still has XP in it.
 Rec.ZONE_LEVELS_ABOVE = 4
 
+-- A dungeon's mob XP is shared with your group: a full group of five gets a 40% bonus, split five ways.
+Rec.GROUP_XP_SHARE = 1.4 / 5
+
 function Rec.BuildZoneSummaryAsync(level, settings)
     local src = S()
-    local summary, n = {}, 0
+    local summary = {}
     -- Every quest that still gives XP, green to orange, whatever the suggestions' own limit is.
     local zoneSettings = setmetatable({maxLevelAbove = Rec.ZONE_LEVELS_ABOVE}, {__index = settings})
+    -- A dungeon's quests: elites are the point of it, so group objectives are fine.
+    local dungeonSettings = setmetatable({maxLevelAbove = Rec.ZONE_LEVELS_ABOVE, includeDungeons = true,
+        allowGroup = true}, {__index = settings})
     local pace = ns.Pace and ns.Pace.Calibration and ns.Pace.Calibration()
     local perKill = pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL
-    for area, ids in pairs(Rec.zoneIndex or {}) do
+    -- Dungeon quests are listed under their dungeon, not the zone you pick them up in.
+    local inDungeon = {}
+    for _, ids in pairs(Rec.dungeonIndex or {}) do
+        for _, questId in ipairs(ids) do inDungeon[questId] = true end
+    end
+
+    local function add(area, ids, candidateSettings, dungeon)
         local count, newCount, minL, maxL = 0, 0, nil, nil
         local quests = {}
         for _, questId in ipairs(ids) do
-            n = n + 1
             ns.Yield()
-            local qLevel = src.QuestLevels(questId)
-            -- Grey at the level this is for (the route's end level), not just the level you are now.
-            if Rec.IsCandidate(questId, level, zoneSettings) and not (src.IsTrivialAt and src.IsTrivialAt(qLevel, level)) then
-                count = count + 1
-                local isNew = src.IsNewContent(questId)
-                if isNew then newCount = newCount + 1 end
-                minL = math.min(minL or qLevel, qLevel)
-                maxL = math.max(maxL or qLevel, qLevel)
-                quests[#quests + 1] = {questId = questId, qLevel = qLevel, isNew = isNew}
+            if dungeon or not inDungeon[questId] then
+                local qLevel = src.QuestLevels(questId)
+                -- Grey at the level this is for (the route's end level), not just the level you are now.
+                if Rec.IsCandidate(questId, level, candidateSettings)
+                    and not (src.IsTrivialAt and src.IsTrivialAt(qLevel, level)) then
+                    count = count + 1
+                    local isNew = src.IsNewContent(questId)
+                    if isNew then newCount = newCount + 1 end
+                    minL = math.min(minL or qLevel, qLevel)
+                    maxL = math.max(maxL or qLevel, qLevel)
+                    quests[#quests + 1] = {questId = questId, qLevel = qLevel, isNew = isNew}
+                end
             end
         end
-        if count > 0 then
-            -- What doing them would really give: hand-ins and kills, each at the level you'll be by
-            -- then (earlier quests level you up, so later ones pay less).
-            local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, perKill, area)
-            summary[#summary + 1] = {
-                areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
-                xp = xp, seconds = seconds, endLevel = endLevel,
-                -- Ranked by that XP (new content counts extra). With no XP data, by how many quests.
-                weight = weighted > 0 and weighted or (count + (newBonus(true) - 1) * newCount),
-            }
-        end
+        if count == 0 then return end
+        -- What doing them would really give: hand-ins and kills, each at the level you'll be by then
+        -- (earlier quests level you up, so later ones pay less). In a dungeon the kills are shared and
+        -- there's no walking between givers to count (they're mostly outside).
+        local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, perKill, not dungeon and area or nil,
+            dungeon and Rec.GROUP_XP_SHARE or nil)
+        summary[#summary + 1] = {
+            areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
+            xp = xp, seconds = seconds, endLevel = endLevel, dungeon = dungeon,
+            -- Ranked by that XP (new content counts extra). With no XP data, by how many quests.
+            weight = weighted > 0 and weighted or (count + (newBonus(true) - 1) * newCount),
+        }
+    end
+
+    for area, ids in pairs(Rec.zoneIndex or {}) do add(area, ids, zoneSettings) end
+    for area, ids in pairs(Rec.dungeonIndex or {}) do
+        local d = Rec.dungeons and Rec.dungeons[area]
+        if not (d and Rec.DungeonSkipped(d.name)) then add(area, ids, dungeonSettings, true) end
     end
     table.sort(summary, function(a, b)
         if a.weight ~= b.weight then return a.weight > b.weight end
@@ -3222,14 +3244,18 @@ function Rec.ZoneAdvice(plan, settings)
     local from = last and last.loc or plan.player
     local zones = {}
     for _, z in ipairs(sum.zones) do
-        if z.areaId == current then currentEntry = z end
-        local centre = src.ToWorld(z.areaId, 50, 50)
+        if z.areaId == current and not z.dungeon then currentEntry = z end
+        -- A dungeon is reached at its entrance, in the zone outside.
+        local d = z.dungeon and Rec.dungeons and Rec.dungeons[z.areaId] or nil
+        local mapArea = d and d.entranceAreaId or z.areaId
+        local entrance = d and src.DungeonEntrances and src.DungeonEntrances(z.areaId)[1]
+        local centre = entrance or src.ToWorld(mapArea, 50, 50)
         local otherContinent = centre and centre.inst ~= plan.player.inst or false
         -- Getting there: Shortest Path Forever knows the real way (flights, boats and zeppelins on their
         -- timetables); without it, a flat time for a sea crossing or a run to the zone's middle.
         local travel = 0
-        if z.areaId ~= current then
-            travel = Rec.ZoneTravelSeconds(z.areaId)
+        if z.areaId ~= current or z.dungeon then
+            travel = Rec.ZoneTravelSeconds(mapArea)
                 or (otherContinent and Rec.OTHER_CONTINENT_SECONDS)
                 or (centre and Geo.Distance(from, centre) / Geo.groundSpeed) or 0
         end
@@ -3237,14 +3263,15 @@ function Rec.ZoneAdvice(plan, settings)
         local rate = (z.xp and z.xp > 0 and seconds > 0) and z.xp / seconds * 3600 or nil
         local fill = (levelXP > 0 and z.xp) and math.min(1, z.xp / levelXP) or 1
         zones[#zones + 1] = {
-            areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
+            areaId = z.areaId, mapAreaId = mapArea, dungeon = z.dungeon or false,
+            name = d and d.name or src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
             minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp, seconds = z.seconds, endLevel = z.endLevel,
             travel = travel, xpPerHour = rate,
             -- Time to gain a level there: getting there, then a level's share of the zone's own time.
             levelIn = (rate and levelXP > 0 and z.xp >= levelXP and (z.seconds or 0) > 0)
                 and (travel + levelXP / z.xp * z.seconds) or nil,
             otherContinent = otherContinent,
-            here = z.areaId == current,
+            here = z.areaId == current and not z.dungeon,
             onRoute = onRoute[z.areaId] or false,
             rank = rate and (rate * fill * (z.weight / math.max(1, z.xp))) or z.weight,
         }

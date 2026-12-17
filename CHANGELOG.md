@@ -5,6 +5,9 @@
 - "Where next" lists every zone with quests left for you, not just the top three, and can be sorted
   by XP an hour, total XP, level or number of quests. Each zone shows the XP it holds in all next to
   its XP an hour. The zone you're in is listed too, marked "you're here".
+- Dungeons are listed in "Where next" as their own entries, with the dungeon quests you can pick up
+  for them (wherever their givers are; a dungeon you skipped isn't listed). Their kill XP counts a
+  group of five's share. A zone no longer counts dungeon quests picked up there.
 - It counts every quest from green up to orange. Red quests, ones you can't pick up yet, and ones
   that will be grey at the level it plans for (where your route ends) are left out.
 - A zone's XP an hour now counts walking between its quest givers, objectives and hand-ins, as well
