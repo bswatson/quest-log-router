@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Reads Questie's quest database the new way QuestieDB 1.1.12 asks addons to (by name, instead of
+  through a shared global that is going away), so a later QuestieDB won't tell you to update
+  Quest Log Router. Older Questie versions keep working.
+
 ## 1.2.0
 
 - Time estimates are closer to real play. Checked against a week of play, the plan's times ran about

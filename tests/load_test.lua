@@ -118,7 +118,7 @@ local npcs = {
     [8719] = {name = "Auctioneer Fitch", spawns = {[12] = {{10, 10}}}, zoneID = 12, friendlyToFaction = "A", npcFlags = 4096},
 }
 local function getter(t) return function(id, key) return t[id] and t[id][key] end end
-LibQuestieDB = {
+local questieDBLib = {
     Quest = {Get = getter(quests), GetAllIds = function() return {1, 2, 3, 7848} end},
     Npc = {Get = getter(npcs)},
     Object = {Get = function() end},
@@ -132,6 +132,17 @@ LibQuestieDB = {
         GetAllIds = function() return {9001} end,
     },
 }
+-- QuestieDB 1.1.12+ hands the library out by name; its global is going away and reading it makes
+-- QuestieDB name the addon to players. QUESTLOGROUTER_MINIMAL plays an older QuestieDB (global only).
+local questieDBAsked, questieDBGlobalRead
+GetLibQuestieDB = function(contract, addonName)
+    questieDBAsked = {contract = contract, addon = addonName}
+    return questieDBLib
+end
+LibQuestieDB = setmetatable({}, {__index = function(_, k) questieDBGlobalRead = true return questieDBLib[k] end})
+if os.getenv("QUESTLOGROUTER_MINIMAL") == "1" then
+    GetLibQuestieDB, LibQuestieDB = nil, questieDBLib
+end
 Questie = {API = {isReady = true}, db = {char = {complete = {}}}}
 local log = {
     [1] = {questId = 1, quest = {name = "In the log", level = 10, Objectives = {}}},
@@ -550,6 +561,13 @@ check(#plan.info.notNow == 1 and plan.info.notNow[1].quest.questId == 4 and plan
     "a quest with a level 45 elite target is kept off the route, under Not now")
 for _, stop in ipairs(plan.stops) do
     for _, step in ipairs(stop.steps) do check(step.task.questId ~= 4, "Deadmire is not in the plan") end
+end
+if MINIMAL then
+    check(ns.Source.IsReady(), "an older QuestieDB without GetLibQuestieDB is still read through its global")
+else
+    check(questieDBAsked and questieDBAsked.addon == "QuestLogRouter" and questieDBAsked.contract == 6,
+        "QuestieDB is asked for contract 6 by name")
+    check(not questieDBGlobalRead, "the LibQuestieDB global is not read when GetLibQuestieDB exists")
 end
 check(ns.Source.ObjectiveUnits(2) == 1 and ns.Source.ObjectiveUnits(1) == 0, "objective units: one unnumbered objective, none")
 quests[2].objectivesText = {"Kill 8 Wolves and bring 2 Wolf Pelts to the Farmer."}
