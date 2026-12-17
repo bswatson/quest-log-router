@@ -3023,8 +3023,63 @@ Rec.zoneSummary = nil
 ---for included, and roughly how long it takes.
 ---@param quests table[] {questId, qLevel, isNew}
 ---@return number xp, number seconds, integer endLevel, number weighted (new content counted extra)
-function Rec.ZoneRun(quests, level, perKill)
+-- Walking a zone's quests: from where you are to a quest's giver, out to where its work is, and to
+-- whoever takes it. Inside the zone that's a walk; work or a hand-in elsewhere (another zone, another
+-- continent) is a trip there, by flight path when you know one, timed like a route's travel.
+local ZONE_WORK_RADIUS = 150 -- yards: spawns this close together are one place to do the work
+
+local function nearestOf(points, from)
+    local best, bestD
+    for _, p in ipairs(points or {}) do
+        local d = from and Geo.Distance(from, p) or 0
+        if not bestD or d < bestD then best, bestD = p, d end
+    end
+    return best
+end
+
+---Seconds to do one quest's walking and trips for a zone, starting at `from`; returns the seconds and
+---where you end up. Only steps that are in the zone are walked at your pace; steps elsewhere are trips.
+function Rec.ZoneQuestWalk(questId, areaId, from, walkSpeed)
     local src = S()
+    walkSpeed = walkSpeed or math.max(1, Geo.groundSpeed or 7) / Rec.TravelFactor()
+    local seconds, at = 0, from
+    local function go(points)
+        local inZone = {}
+        for _, p in ipairs(points or {}) do
+            if p.areaId == areaId and (not at or p.inst == at.inst) then inZone[#inZone + 1] = p end
+        end
+        local p = nearestOf(#inZone > 0 and inZone or points, at)
+        if not p then return end
+        if at then
+            if #inZone > 0 then
+                seconds = seconds + Geo.Straight(at, p) / walkSpeed
+            elseif p.inst ~= at.inst then
+                seconds = seconds + Rec.OTHER_CONTINENT_SECONDS
+            else
+                seconds = seconds + Geo.Distance(at, p) / math.max(1, Geo.groundSpeed or 7)
+            end
+        end
+        at = p
+    end
+    go(src.StarterPoints(questId))
+    for _, o in ipairs(src.ObjectivesFromDB and src.ObjectivesFromDB(questId) or {}) do
+        if #(o.points or {}) > 0 then
+            local spots = {}
+            for _, c in ipairs(Geo.Cluster(o.points, ZONE_WORK_RADIUS)) do
+                spots[#spots + 1] = {x = c.x, y = c.y, inst = c.inst, areaId = c.areaId}
+            end
+            go(spots)
+        end
+    end
+    go(src.FinisherPoints(questId))
+    return seconds, at
+end
+
+function Rec.ZoneRun(quests, level, perKill, areaId, killShare)
+    killShare = killShare or 1
+    local src = S()
+    local at -- where you are: nowhere yet (getting to the zone isn't counted)
+    local walkSpeed = math.max(1, Geo.groundSpeed or 7) / Rec.TravelFactor()
     table.sort(quests, function(x, y)
         if x.qLevel ~= y.qLevel then return x.qLevel < y.qLevel end
         return x.questId < y.questId
@@ -3033,47 +3088,112 @@ function Rec.ZoneRun(quests, level, perKill)
     local L, xp, xpMax = level, 0, me.xpMax
     local total, weighted, seconds = 0, 0, 0
     for _, q in ipairs(quests) do
-        local gained = Rec.QuestXPAt(q.questId, L)
-        seconds = seconds + Rec.QUEST_MINUTES * 60
-        local needs = src.NeedsFromDB(q.questId) or {}
-        local per = math.max(1, math.floor(src.ObjectiveUnits(q.questId) / math.max(1, #needs) + 0.5))
-        for _, need in ipairs(needs) do
-            if need.kind == "kill" and #need.mobs > 0 then
-                local mob = lowestLevelMob(need.mobs, L)
-                gained = gained + per * Rec.MobXP(mob.maxLevel, L, mob.elite)
-                seconds = seconds + per * perKill
-            elseif need.kind == "item" and #(need.drops or {}) > 0 then
-                local mob, perItem = Rec.DropSource(need, L)
-                local k = math.ceil(per * perItem)
-                if mob then gained = gained + k * Rec.MobXP(mob.maxLevel, L, mob.elite) end
-                seconds = seconds + k * perKill
+        -- A quest gone grey by the time you'd get to it isn't worth doing: left out.
+        if not (src.IsTrivialAt and src.IsTrivialAt(q.qLevel, L)) then
+            local gained = Rec.QuestXPAt(q.questId, L)
+            seconds = seconds + Rec.QUEST_MINUTES * 60
+            if areaId then
+                local walked
+                walked, at = Rec.ZoneQuestWalk(q.questId, areaId, at, walkSpeed)
+                seconds = seconds + walked
             end
-        end
-        total = total + gained
-        weighted = weighted + gained * newBonus(q.isNew)
-        xp = xp + gained
-        while xpMax and xpMax > 0 and xp >= xpMax and L < 60 do
-            xp, L = xp - xpMax, L + 1
-            xpMax = Rec.NextLevelMax(L, me)
+            local needs = src.NeedsFromDB(q.questId) or {}
+            local per = math.max(1, math.floor(src.ObjectiveUnits(q.questId) / math.max(1, #needs) + 0.5))
+            for _, need in ipairs(needs) do
+                if need.kind == "kill" and #need.mobs > 0 then
+                    local mob = lowestLevelMob(need.mobs, L)
+                    gained = gained + per * Rec.MobXP(mob.maxLevel, L, mob.elite) * killShare
+                    seconds = seconds + per * perKill
+                elseif need.kind == "item" and #(need.drops or {}) > 0 then
+                    local mob, perItem = Rec.DropSource(need, L)
+                    local k = math.ceil(per * perItem)
+                    if mob then gained = gained + k * Rec.MobXP(mob.maxLevel, L, mob.elite) * killShare end
+                    seconds = seconds + k * perKill
+                end
+            end
+            total = total + gained
+            weighted = weighted + gained * newBonus(q.isNew)
+            xp = xp + gained
+            while xpMax and xpMax > 0 and xp >= xpMax and L < 60 do
+                xp, L = xp - xpMax, L + 1
+                xpMax = Rec.NextLevelMax(L, me)
+            end
         end
     end
     return total, seconds, L, weighted
 end
 
+-- "Where next" counts every quest up to orange (this many levels above you): red ones are too hard to
+-- start. Grey quests (no XP) and ones you can't pick up yet are left out by Rec.IsCandidate, so every
+-- zone listed still has XP in it.
+Rec.ZONE_LEVELS_ABOVE = 4
+
+local dungeonSources -- the dungeons and their quests (below, with "Dungeons at your level")
+-- Dungeon Journal and Attune names that are nothing like Questie's.
+Rec.DUNGEON_ALIASES = {["Sunken Temple"] = "The Temple of Atal'Hakkar", ["The Shapers Terrace"] = "The Shaper's Terrace"}
+
+-- A dungeon's mob XP is shared with your group: a full group of five gets a 40% bonus, split five ways.
+Rec.GROUP_XP_SHARE = 1.4 / 5
+-- One run of a dungeon: finding a group, getting everyone there, and clearing it. Its quests' own kills
+-- happen during the run, so they aren't timed again. Most take about 45 minutes; the big late ones
+-- take one to two hours.
+Rec.DUNGEON_RUN_MINUTES = 45
+-- Checked in order, by words in the dungeon's name (Dungeon Journal and Attune name each wing).
+Rec.LONG_DUNGEON_MINUTES = {
+    {{"Blackrock Depths"}, 180},      -- a full clear
+    {{"Upper Blackrock Spire"}, 55},
+    {{"Blackrock Spire"}, 90},        -- Lower
+    {{"Scholomance"}, 90},
+    {{"Stratholme", "Undead"}, 45},
+    {{"Stratholme"}, 60},             -- Living side
+    {{"Dire Maul"}, 60},              -- each wing
+}
+
+-- Without the Dungeon Journal or Attune a dungeon isn't split into wings: all of them, one after another.
+Rec.WHOLE_DUNGEON_MINUTES = {["Dire Maul"] = 180, ["Stratholme"] = 105, ["Blackrock Spire"] = 145}
+
+---Minutes for one run of the dungeon called `name`.
+function Rec.DungeonRunMinutes(name)
+    if name and Rec.WHOLE_DUNGEON_MINUTES[name] then return Rec.WHOLE_DUNGEON_MINUTES[name] end
+    for _, rule in ipairs(Rec.LONG_DUNGEON_MINUTES) do
+        local all = name ~= nil
+        for _, word in ipairs(rule[1]) do
+            if not (name and name:find(word, 1, true)) then all = false break end
+        end
+        if all then return rule[2] end
+    end
+    return Rec.DUNGEON_RUN_MINUTES
+end
+
 function Rec.BuildZoneSummaryAsync(level, settings)
     local src = S()
-    local summary, n = {}, 0
+    local summary = {}
+    -- Every quest that still gives XP, green to orange, whatever the suggestions' own limit is.
+    local zoneSettings = setmetatable({maxLevelAbove = Rec.ZONE_LEVELS_ABOVE}, {__index = settings})
+    -- A dungeon's quests: elites are the point of it, so group objectives are fine.
+    local dungeonSettings = setmetatable({maxLevelAbove = Rec.ZONE_LEVELS_ABOVE, includeDungeons = true,
+        allowGroup = true}, {__index = settings})
     local pace = ns.Pace and ns.Pace.Calibration and ns.Pace.Calibration()
     local perKill = pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL
-    for area, ids in pairs(Rec.zoneIndex or {}) do
+    -- Dungeon quests are listed under their dungeon, not the zone you pick them up in. The Dungeon
+    -- Journal and Attune split dungeons the way they're run (Lower and Upper Blackrock Spire, Scarlet
+    -- Monastery's wings); Questie's own list has one entry per instance.
+    local dungeons = Rec.dungeonIndex and dungeonSources() or {}
+    local inDungeon = {}
+    for _, ids in pairs(Rec.dungeonIndex or {}) do
+        for _, questId in ipairs(ids) do inDungeon[questId] = true end
+    end
+
+    local function add(area, ids, candidateSettings, dungeon, name)
         local count, newCount, minL, maxL = 0, 0, nil, nil
         local quests = {}
         for _, questId in ipairs(ids) do
-            n = n + 1
             ns.Yield()
-            if Rec.IsCandidate(questId, level, settings) then
+            if dungeon or not inDungeon[questId] then
                 local qLevel = src.QuestLevels(questId)
-                if not src.IsReducedXP(qLevel, level) then
+                -- Grey at the level this is for (the route's end level), not just the level you are now.
+                if Rec.IsCandidate(questId, level, candidateSettings)
+                    and not (src.IsTrivialAt and src.IsTrivialAt(qLevel, level)) then
                     count = count + 1
                     local isNew = src.IsNewContent(questId)
                     if isNew then newCount = newCount + 1 end
@@ -3083,21 +3203,73 @@ function Rec.BuildZoneSummaryAsync(level, settings)
                 end
             end
         end
-        if count > 0 then
-            -- What doing them would really give: hand-ins and kills, each at the level you'll be by
-            -- then (earlier quests level you up, so later ones pay less).
-            local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, perKill)
-            summary[#summary + 1] = {
-                areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
-                xp = xp, seconds = seconds, endLevel = endLevel,
-                -- Ranked by that XP (new content counts extra). With no XP data, by how many quests.
-                weight = weighted > 0 and weighted or (count + (newBonus(true) - 1) * newCount),
-            }
+        if count == 0 then return end
+        -- What doing them would really give: hand-ins and kills, each at the level you'll be by then
+        -- (earlier quests level you up, so later ones pay less). In a dungeon the kills are shared and
+        -- happen during one run; the trips to its givers and hand-ins (mostly outside) still count.
+        local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, dungeon and 0 or perKill, area,
+            dungeon and Rec.GROUP_XP_SHARE or nil)
+        if dungeon then seconds = seconds + Rec.DungeonRunMinutes(name) * 60 end
+        summary[#summary + 1] = {
+            areaId = area, name = name, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
+            xp = xp, seconds = seconds, endLevel = endLevel, dungeon = dungeon,
+            -- Ranked by that XP (new content counts extra). With no XP data, by how many quests.
+            weight = weighted > 0 and weighted or (count + (newBonus(true) - 1) * newCount),
+        }
+    end
+
+    for area, ids in pairs(Rec.zoneIndex or {}) do add(area, ids, zoneSettings) end
+    -- "Lower Blackrock Spire" is in the instance Questie calls "Blackrock Spire", "Hall of Thanes" in "The
+    -- Hall of Thanes", and "Sunken Temple" is "The Temple of Atal'Hakkar".
+    local function plain(name) return (name:gsub("^The ", "")) end
+    local function areaFor(dg)
+        if dg.areaId then return dg.areaId end
+        local name = plain(Rec.DUNGEON_ALIASES[dg.name] or dg.name)
+        for areaId, d in pairs(Rec.dungeons or {}) do
+            if d.name and name:find(plain(d.name), 1, true) then return areaId end
+        end
+    end
+    -- A dungeon that can't be placed leaves its quests to the zones they're picked up in.
+    for _, dg in ipairs(dungeons) do
+        if areaFor(dg) then
+            for _, questId in ipairs(dg.ids) do inDungeon[questId] = true end
+        end
+    end
+    -- A quest shared by several wings counts once, for the first. A dungeon skipped under Questie's
+    -- name ("Blackrock Spire") covers every wing in it.
+    local claimed, entries = {}, {}
+    for _, dg in ipairs(dungeons) do
+        local area = areaFor(dg)
+        local whole = area and Rec.dungeons and Rec.dungeons[area]
+        if area and not Rec.DungeonSkipped(dg.name) and not (whole and Rec.DungeonSkipped(whole.name)) then
+            local ids = {}
+            for _, questId in ipairs(dg.ids) do
+                if not claimed[questId] then claimed[questId] = true; ids[#ids + 1] = questId end
+            end
+            if whole then entries[whole.name] = true end
+            add(area, ids, dungeonSettings, true, dg.name)
+        elseif area then
+            for _, questId in ipairs(dg.ids) do claimed[questId] = true end
+            if whole then entries[whole.name] = true end
+        end
+    end
+    -- Quests Questie files under a dungeon that the Journal doesn't list: their own entry, under
+    -- Questie's name for the instance, so they're neither lost nor counted in a zone.
+    for area, ids in pairs(Rec.dungeonIndex or {}) do
+        local d = Rec.dungeons and Rec.dungeons[area]
+        local rest = {}
+        for _, questId in ipairs(ids) do
+            if not claimed[questId] then rest[#rest + 1] = questId end
+        end
+        if #rest > 0 and d and not Rec.DungeonSkipped(d.name) then
+            -- Questie has several areas called Dire Maul: wings found under any of them make these leftovers.
+            add(area, rest, dungeonSettings, true, entries[d.name] and (d.name .. ", other quests") or d.name)
         end
     end
     table.sort(summary, function(a, b)
         if a.weight ~= b.weight then return a.weight > b.weight end
-        return a.areaId < b.areaId
+        if a.areaId ~= b.areaId then return a.areaId < b.areaId end
+        return (a.name or "") < (b.name or "")
     end)
     Rec.zoneSummary = {level = level, zones = summary}
 end
@@ -3105,6 +3277,34 @@ end
 -- Without Shortest Path Forever: a boat or zeppelin leaves about every 5 minutes (half that waiting on
 -- average), a couple of minutes' ride, and getting to and from the docks.
 Rec.OTHER_CONTINENT_SECONDS = 6 * 60
+
+-- How "Where next" can be sorted: by XP an hour (the default), total XP, level, or how many quests.
+Rec.ZONE_SORTS = {"xph", "xp", "level", "quests"}
+
+local zoneOrder = {
+    -- XP an hour, as shown; zones with no XP figure go last.
+    xph = function(a, b) return (a.xpPerHour or -1) > (b.xpPerHour or -1) end,
+    level = function(a, b)
+        if a.minLevel ~= b.minLevel then return (a.minLevel or 0) < (b.minLevel or 0) end
+        return (a.maxLevel or 0) < (b.maxLevel or 0)
+    end,
+    quests = function(a, b) return a.count > b.count end,
+    xp = function(a, b) return (a.xp or 0) > (b.xp or 0) end,
+}
+
+---Sorts "Where next" zones in place by `by` ("xph", "xp", "level" or "quests"; anything else is "xph").
+---Ties go by XP an hour, then by zone.
+function Rec.SortZones(zones, by)
+    local first = zoneOrder[by] or zoneOrder.xph
+    table.sort(zones, function(a, b)
+        if first(a, b) then return true end
+        if first(b, a) then return false end
+        if a.rank ~= b.rank then return a.rank > b.rank end
+        if a.areaId ~= b.areaId then return a.areaId < b.areaId end
+        return (a.name or "") < (b.name or "")
+    end)
+    return zones
+end
 
 local zoneTravel = {} -- areaId -> {seconds, at}: asked at most once a minute per zone
 ---Seconds from where you are to the middle of a zone, from Shortest Path Forever, or nil.
@@ -3121,56 +3321,57 @@ function Rec.ZoneTravelSeconds(areaId)
     return seconds
 end
 
----@return table {current = entry?, best = {entries}, moveOn = boolean}
+---Every zone with quests you could pick up at the level the route ends at, with XP an hour from doing
+---them, getting there from where this route ends included, and the XP the zone holds in all.
+---@return table {level, current = {areaId, name, count}, zones = {entries}, moveOn = boolean}
 function Rec.ZoneAdvice(plan, settings)
     local sum = Rec.zoneSummary
     if not sum or not plan.player then return nil end
     local src = S()
     local current = src.CurrentAreaId()
     local currentEntry
-    local best = {}
-    for _, z in ipairs(sum.zones) do
-        if z.areaId == current then currentEntry = z end
-    end
     local onRoute = {}
     for _, stop in ipairs(plan.stops) do
         if stop.loc.areaId then onRoute[stop.loc.areaId] = true end
     end
-    -- Ranked by XP per hour, getting there included: a zone that gets you your next level in half the
-    -- time is the better one, even with fewer quests. A zone too thin to carry you a whole level counts
-    -- in proportion, so one quick quest can't top the list.
     local levelXP = Rec.XP_TO_LEVEL[sum.level] or 0
     local last = plan.stops[#plan.stops]
     local from = last and last.loc or plan.player
-    local candidates = {}
+    local zones = {}
     for _, z in ipairs(sum.zones) do
-        if z.areaId ~= current then
-            local centre = src.ToWorld(z.areaId, 50, 50)
-            local otherContinent = centre and centre.inst ~= plan.player.inst or false
-            -- Shortest Path Forever knows the real way (flights, boats and zeppelins on their timetables).
-            local travel = Rec.ZoneTravelSeconds(z.areaId)
+        if z.areaId == current and not z.dungeon then currentEntry = z end
+        -- A dungeon is reached at its entrance, in the zone outside.
+        local d = z.dungeon and Rec.dungeons and Rec.dungeons[z.areaId] or nil
+        local mapArea = d and d.entranceAreaId or z.areaId
+        local entrance = d and src.DungeonEntrances and src.DungeonEntrances(z.areaId)[1]
+        local centre = entrance or src.ToWorld(mapArea, 50, 50)
+        local otherContinent = centre and centre.inst ~= plan.player.inst or false
+        -- Getting there: Shortest Path Forever knows the real way (flights, boats and zeppelins on their
+        -- timetables); without it, a flat time for a sea crossing or a run to the zone's middle.
+        local travel = 0
+        if z.areaId ~= current or z.dungeon then
+            travel = Rec.ZoneTravelSeconds(mapArea)
                 or (otherContinent and Rec.OTHER_CONTINENT_SECONDS)
                 or (centre and Geo.Distance(from, centre) / Geo.groundSpeed) or 0
-            local seconds = (z.seconds or 0) + travel
-            local rate = (z.xp and z.xp > 0 and seconds > 0) and z.xp / seconds * 3600 or nil
-            local fill = (levelXP > 0 and z.xp) and math.min(1, z.xp / levelXP) or 1
-            candidates[#candidates + 1] = {
-                areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
-                minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp, seconds = z.seconds, endLevel = z.endLevel,
-                travel = travel, xpPerHour = rate,
-                -- Time to gain a level there, travel included.
-                levelIn = (rate and levelXP > 0 and z.xp >= levelXP) and (levelXP / rate * 3600 + travel) or nil,
-                otherContinent = otherContinent,
-                onRoute = onRoute[z.areaId] or false,
-                rank = rate and (rate * fill * (z.weight / math.max(1, z.xp))) or z.weight,
-            }
         end
+        local seconds = (z.seconds or 0) + travel
+        local rate = (z.xp and z.xp > 0 and seconds > 0) and z.xp / seconds * 3600 or nil
+        local fill = (levelXP > 0 and z.xp) and math.min(1, z.xp / levelXP) or 1
+        zones[#zones + 1] = {
+            areaId = z.areaId, mapAreaId = mapArea, dungeon = z.dungeon or false,
+            name = z.name or (d and d.name) or src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
+            minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp, seconds = z.seconds, endLevel = z.endLevel,
+            travel = travel, xpPerHour = rate,
+            -- Time to gain a level there: getting there, then a level's share of the zone's own time.
+            levelIn = (rate and levelXP > 0 and z.xp >= levelXP and (z.seconds or 0) > 0)
+                and (travel + levelXP / z.xp * z.seconds) or nil,
+            otherContinent = otherContinent,
+            here = z.areaId == current and not z.dungeon,
+            onRoute = onRoute[z.areaId] or false,
+            rank = rate and (rate * fill * (z.weight / math.max(1, z.xp))) or z.weight,
+        }
     end
-    table.sort(candidates, function(a, b)
-        if a.rank ~= b.rank then return a.rank > b.rank end
-        return a.areaId < b.areaId
-    end)
-    for i = 1, math.min(settings.maxZones, #candidates) do best[i] = candidates[i] end
+    Rec.SortZones(zones, settings.zoneSort)
     local localWork = 0
     for _, stop in ipairs(plan.stops) do
         if stop.loc.areaId == current then localWork = localWork + 1 end
@@ -3179,7 +3380,7 @@ function Rec.ZoneAdvice(plan, settings)
     return {
         level = sum.level, -- the level these were picked for: where this route ends
         current = {areaId = current, name = src.ZoneName(current), count = available},
-        best = best,
+        zones = zones,
         moveOn = available < settings.moveOnBelow and localWork <= 1,
     }
 end
@@ -3197,7 +3398,7 @@ Rec.DUNGEON_LEVELS_ABOVE = 2   -- ... until this many levels above its highest q
 ---The dungeons to consider, each with its level range and quests: Attune's list when it is loaded
 ---(hand-kept ranges and quest lists, and the dungeons new in Forever), else Quest Log Router's own index,
 ---with a range taken from its quests' levels.
-local function dungeonSources()
+dungeonSources = function()
     local src = S()
     local out = {}
     -- Areas and Attune entries by dungeon name; a Dungeon Journal wing ("Scarlet Monastery: Library")

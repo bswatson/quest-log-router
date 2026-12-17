@@ -965,41 +965,89 @@ local function renderLog(plan)
 
 end
 
--- Where next: zones ranked by XP an hour for when this area runs dry.
+-- Where next: every zone with quests left for you, sorted by XP an hour, total XP, level or number of quests.
+local ZONE_SORT_LABELS = {xph = "XP/h", xp = "Total XP", level = "Level", quests = "Quests"}
+
+-- Zones and dungeons you chose to leave off this page (shift-click), kept between sessions.
+local function zoneKey(zone) return zone.dungeon and ("dungeon:" .. tostring(zone.name)) or ("zone:" .. tostring(zone.areaId)) end
+
 local function renderZones(plan)
     gap(4)
     addRow({text = c("head", "Where next"), font = "big", height = 26})
     local z = plan.zones
-    if z and #z.best > 0 then
+    ns.settings.skippedZones = ns.settings.skippedZones or {}
+    local skippedZones = ns.settings.skippedZones
+    local zones = {}
+    for _, zone in ipairs(z and z.zones or {}) do
+        if not skippedZones[zoneKey(zone)] then zones[#zones + 1] = zone end
+    end
+    if #zones > 0 then
+        local sortBy = ZONE_SORT_LABELS[ns.settings.zoneSort] and ns.settings.zoneSort or "xph"
+        local actions = {}
+        for _, key in ipairs(ns.Recommender.ZONE_SORTS) do
+            actions[#actions + 1] = {ZONE_SORT_LABELS[key], function()
+                ns.settings.zoneSort = key
+                ns.Recommender.SortZones(z.zones, key)
+                UI.Render(lastPlan)
+            end, key == sortBy and "primary" or "plain"}
+        end
+        addRow({text = c("grey", "Sort by"), height = 26, actions = actions})
         local note = z.moveOn and "time to move on" or string.format("%s: %d left", z.current.name, z.current.count)
-        local title = (z.level and z.level > (plan.level or 0)) and ("Where next, at level " .. z.level) or "Where next"
-        if section("zones", title, #z.best, note, true) then
-            for _, best in ipairs(z.best) do
-                local range = best.minLevel == best.maxLevel and tostring(best.minLevel) or (best.minLevel .. "-" .. best.maxLevel)
+        local title = (z.level and z.level > (plan.level or 0)) and ("Zones at level " .. z.level) or "Zones"
+        if section("zones", title, #zones, note, true) then
+            for _, zone in ipairs(zones) do
+                local range = zone.minLevel == zone.maxLevel and tostring(zone.minLevel) or (zone.minLevel .. "-" .. zone.maxLevel)
                 local extra = {}
-                if best.newCount and best.newCount > 0 then extra[#extra + 1] = c("new", best.newCount .. " new") end
-                if best.onRoute then extra[#extra + 1] = c("grey", "on your route") end
-                if best.otherContinent then extra[#extra + 1] = c("grey", "other continent") end
-                local areaId = best.areaId
+                if zone.dungeon then extra[#extra + 1] = c("grey", "dungeon") end
+                if zone.here then extra[#extra + 1] = c("green", "you're here") end
+                if zone.newCount and zone.newCount > 0 then extra[#extra + 1] = c("new", zone.newCount .. " new") end
+                if zone.onRoute then extra[#extra + 1] = c("grey", "on your route") end
+                if zone.otherContinent then extra[#extra + 1] = c("grey", "other continent") end
+                local areaId = zone.mapAreaId or zone.areaId
                 gap(6)
-                addRow({bg = "panel", icon = ICON.zone, iconSize = 22, height = 44, font = "heading",
-                    text = c("white", best.name) .. "\n" .. c("grey", string.format("%d quests, level %s", best.count, range)
-                        .. (best.levelIn and (" · a level in " .. duration(best.levelIn)) or ""))
+                addRow({bg = "panel", icon = zone.dungeon and (ICON.dungeon or ICON.zone) or ICON.zone, iconSize = 22, height = 44, font = "heading",
+                    text = c("white", zone.name) .. "\n" .. c("grey", string.format("%d quests, level %s", zone.count, range)
+                        .. (zone.levelIn and (" · a level in " .. duration(zone.levelIn)) or ""))
                         .. (#extra > 0 and ("\n" .. table.concat(extra, ", ")) or ""),
-                    right = best.xpPerHour and c("green", thousands(best.xpPerHour) .. " XP/h") or nil,
-                    tooltip = {best.name, best.count .. " quests you can pick up" .. (z.level and (" at level " .. z.level) or ""),
-                        "Quest levels " .. range,
+                    right = zone.xpPerHour and (c("green", thousands(zone.xpPerHour) .. " XP/h") .. "\n"
+                        .. c("grey", thousands(zone.xp or 0) .. " XP")) or nil,
+                    tooltip = {zone.name, zone.count .. " quests you can pick up" .. (z.level and (" at level " .. z.level) or ""),
+                        "Quest levels " .. range .. " (up to orange; red ones are too hard to start and aren't counted)",
                         string.format("Doing them, lowest first: about %s XP (hand-ins and kills) in about %s%s",
-                            thousands(best.xp or 0), duration(best.seconds), (best.endLevel and z.level and best.endLevel > z.level)
-                            and (", reaching level " .. best.endLevel) or ""),
-                        string.format("Getting there: about %s. Ranked by XP per hour, travel included.", duration(best.travel or 0)),
+                            thousands(zone.xp or 0), duration(zone.seconds), (zone.endLevel and z.level and zone.endLevel > z.level)
+                            and (", reaching level " .. zone.endLevel) or ""),
+                        string.format("Getting there: about %s. XP an hour counts it, and the travel between the quests' givers, work and hand-ins.",
+                            duration(zone.travel or 0)),
                         "Quests you've outlevelled by the time you get to them count for less.",
-                        "Click to open its map."},
-                    onClick = function() openMap(areaId) end})
+                        "Click to open its map. Shift-click to leave it off this list.",
+                        zone.dungeon and string.format("Dungeon quests, wherever you pick them up: %d minutes for the run, plus the trips to their givers. Kill XP is a group of five's share.", ns.Recommender.DungeonRunMinutes(zone.name)) or nil},
+                    onClick = function()
+                        if IsShiftKeyDown and IsShiftKeyDown() then
+                            skippedZones[zoneKey(zone)] = zone.name
+                            UI.Render(lastPlan)
+                        else
+                            openMap(areaId)
+                        end
+                    end})
             end
         end
     end
-    if not (z and #z.best > 0) then
+    local hidden = {}
+    for key, name in pairs(skippedZones) do hidden[#hidden + 1] = {key = key, name = tostring(name)} end
+    table.sort(hidden, function(a, b) return a.name < b.name end)
+    if #hidden > 0 and section("zonesSkipped", "Left off", #hidden, nil, false) then
+        for _, h in ipairs(hidden) do
+            addRow({indent = 1, icon = h.key:find("^dungeon:") and ICON.dungeon or ICON.zone, text = c("white", h.name),
+                tooltip = {h.name, "You left this off Where next.", "Bring it back to list it again."},
+                actions = {{"Bring back", function()
+                    skippedZones[h.key] = nil
+                    UI.Render(lastPlan)
+                end}}})
+        end
+    end
+    if #zones == 0 and #hidden > 0 and z and #(z.zones or {}) > 0 then
+        addRow({text = c("grey", "Every zone with quests for you is left off. Bring one back under Left off."), height = 32})
+    elseif #zones == 0 then
         addRow({text = c("grey", "Quest Log Router is still reading the quest database, or no zone at your level has quests left."), height = 32})
     end
 end

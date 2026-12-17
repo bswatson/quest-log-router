@@ -80,7 +80,7 @@ end
 local function settings(over)
     local s = {
         followUpDepth = 1, followUpRange = 1500, stopRadius = 90, maxStops = 10, maxSuggestions = 6,
-        maxDetour = 900, maxLevelAbove = 3, includeDungeons = false, maxZones = 3, moveOnBelow = 3,
+        maxDetour = 900, maxLevelAbove = 3, includeDungeons = false, moveOnBelow = 3,
         lowLevelMaxDetour = 150, lowLevelMaxSeconds = 120,
     }
     for k, v in pairs(over or {}) do s[k] = v end
@@ -355,31 +355,53 @@ do
         [5] = {level = 10, req = 8, area = ZONE_FAR},
         [6] = {level = 10, req = 8, area = ZONE_FAR, completed = true},
         [7] = {level = 30, req = 25, area = ZONE_FAR},
+        [8] = {level = 14, req = 10, area = ZONE_FAR}, -- orange at 10: counted
+        [9] = {level = 15, req = 10, area = ZONE_FAR}, -- red at 10: too hard to start
+        [10] = {level = 12, req = 11, area = ZONE_FAR}, -- can't pick it up until 11
+        [16] = {level = 3, req = 1, area = ZONE_FAR}, -- green (reduced XP) still gives XP: counted
     }
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = quests}
     ns.Source = fakeSource(world)
     runCoroutine(Rec.BuildZoneIndexAsync)
     Rec.zoneSummary = nil
     check(Rec.ZoneAdvice({player = world.player, stops = {}}, settings()) == nil, "no advice before the summary exists")
+    ns.Source.IsTrivialAt = function(q, L) return L - q > 10 end
+    runCoroutine(Rec.BuildZoneSummaryAsync, 14, settings())
+    for _, z in ipairs(Rec.zoneSummary.zones) do
+        if z.areaId == ZONE_FAR then
+            check(z.minLevel == 10, "quests grey at the level it's for (not just now) are left out (" .. z.minLevel .. ")")
+        end
+    end
     runCoroutine(Rec.BuildZoneSummaryAsync, 10, settings())
+    ns.Source.IsTrivialAt = nil
     local zones = {}
     for _, z in ipairs(Rec.zoneSummary.zones) do zones[z.areaId] = z end
     check(Rec.zoneSummary.zones[1].areaId == ZONE_B, "zone with the most quests is first")
     check(zones[ZONE_B].count == 3 and zones[ZONE_B].minLevel == 10 and zones[ZONE_B].maxLevel == 12, "count and level range per zone")
-    check(zones[ZONE_FAR].count == 1, "completed and too-high quests are not counted")
+    check(zones[ZONE_FAR].count == 3 and zones[ZONE_FAR].maxLevel == 14 and zones[ZONE_FAR].minLevel == 3,
+        "green to orange quests are counted; completed, red and not-yet-startable ones are not")
 
-    local advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings())
+    local advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings({maxLevelAbove = 1}))
     check(advice.current.areaId == ZONE_A and advice.current.count == 1, "current zone reports what is left in it")
-    check(#advice.best == 2 and advice.best[1].areaId == ZONE_B, "best zones exclude the current one")
-    check(advice.best[2].otherContinent == true and advice.best[1].otherContinent == false, "other continent is flagged")
+    check(#advice.zones == 3, "every zone with quests is listed, the one you're in too")
+    local byArea = {}
+    for _, z in ipairs(advice.zones) do byArea[z.areaId] = z end
+    check(byArea[ZONE_A].here == true and byArea[ZONE_B].here == false, "the zone you're in is marked")
+    check(byArea[ZONE_FAR].otherContinent == true and byArea[ZONE_B].otherContinent == false, "other continent is flagged")
     check(advice.moveOn == true, "few quests left and no work here: time to move on")
+    Rec.SortZones(advice.zones, "level")
+    check(advice.zones[1].areaId == ZONE_FAR and advice.zones[3].areaId == ZONE_B, "sorted by level, lowest first")
+    Rec.SortZones(advice.zones, "quests")
+    check(advice.zones[3].areaId == ZONE_A and advice.zones[1].count >= advice.zones[2].count, "sorted by quests, most first")
+    advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings({zoneSort = "level"}))
+    check(advice.zones[1].areaId == ZONE_FAR, "the saved sort is used")
 
     advice = Rec.ZoneAdvice({player = world.player, stops = {{loc = P(0, 0)}, {loc = P(50, 0)}}}, settings())
     check(advice.moveOn == false, "still work planned in this zone: stay")
     advice = Rec.ZoneAdvice({player = world.player, stops = {{loc = P(900, 0, ZONE_B)}}}, settings())
-    check(advice.best[1].onRoute == true and advice.best[2].onRoute == false, "zones your plan already visits are marked")
-    advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings({maxZones = 1}))
-    check(#advice.best == 1, "best zones capped at maxZones")
+    for _, z in ipairs(advice.zones) do byArea[z.areaId] = z end
+    check(byArea[ZONE_B].onRoute == true and byArea[ZONE_FAR].onRoute == false, "zones your plan already visits are marked")
+    Rec.zoneIndex = nil
 end
 do
     -- At level 11: three low quests pay less than two at your level. Ranked by XP, not count.
@@ -408,14 +430,45 @@ do
     local xp, secs, endLevel = Rec.ZoneRun({{questId = 31, qLevel = 6}, {questId = 32, qLevel = 6}}, 11, 20)
     check(endLevel == 12 and xp == 9000 + 800 and secs > 0,
         "quests you've outlevelled by the time you reach them count for less (" .. xp .. ")")
+    -- Walking inside the zone counts: giver, then the work, then the hand-in, 700 yards in all.
+    local savedStart, savedFinish, savedObj = ns.Source.StarterPoints, ns.Source.FinisherPoints, ns.Source.ObjectivesFromDB
+    ns.Source.StarterPoints = function() return {P(0, 0, ZONE_B)} end
+    ns.Source.ObjectivesFromDB = function() return {{points = {P(300, 0, ZONE_B), P(310, 0, ZONE_B), P(5000, 0, ZONE_FAR)}}} end
+    ns.Source.FinisherPoints = function() return {P(0, 400, ZONE_B)} end
+    local yards = Rec.ZoneQuestWalk(31, ZONE_B, nil, 1)
+    check(math.abs(yards - (305 + math.sqrt(305 ^ 2 + 400 ^ 2))) < 1, "a quest's walk: giver, work, hand-in (" .. yards .. ")")
+    -- Handed in on another continent: the trip there counts.
+    ns.Source.FinisherPoints = function() return {P(0, 0, ZONE_FAR, 1)} end
+    local away = Rec.ZoneQuestWalk(31, ZONE_B, nil, 1)
+    check(math.abs(away - (305 + Rec.OTHER_CONTINENT_SECONDS)) < 1, "a hand-in elsewhere is a trip there (" .. away .. ")")
+    ns.Source.FinisherPoints = function() return {P(0, 400, ZONE_B)} end
+    local _, walked = Rec.ZoneRun({{questId = 31, qLevel = 6}}, 11, 20, ZONE_B)
+    local _, still = Rec.ZoneRun({{questId = 31, qLevel = 6}}, 11, 20)
+    check(walked > still, "a zone's time includes walking between its quests")
+    ns.Source.StarterPoints, ns.Source.FinisherPoints, ns.Source.ObjectivesFromDB = savedStart, savedFinish, savedObj
+    -- A quest that goes grey once the zone's earlier quests level you up isn't counted.
+    ns.Source.IsTrivialAt = function(q, L) return L - q > 5 end
+    xp, secs, endLevel = Rec.ZoneRun({{questId = 31, qLevel = 6}, {questId = 32, qLevel = 6}}, 11, 20)
+    check(endLevel == 12 and xp == 9000, "a quest grey by the time you'd reach it is left out (" .. xp .. ")")
+    ns.Source.IsTrivialAt = nil
     -- Ranking: a zone that levels you twice as fast wins, even with less XP in total.
     Rec.zoneSummary = {level = 11, zones = {
         {areaId = ZONE_B, count = 18, newCount = 0, minLevel = 6, maxLevel = 12, xp = 12000, seconds = 3 * 3600, weight = 12000},
         {areaId = ZONE_FAR, count = 9, newCount = 0, minLevel = 10, maxLevel = 14, xp = 10000, seconds = 3600, weight = 10000},
     }}
     local advice = Rec.ZoneAdvice({player = P(0, 0), stops = {}}, settings())
-    check(advice.best[1].areaId == ZONE_FAR and advice.best[1].xpPerHour > advice.best[2].xpPerHour,
-        "where next ranks by XP per hour, travel included, not total XP")
+    check(advice.zones[1].areaId == ZONE_FAR and advice.zones[1].xpPerHour > advice.zones[2].xpPerHour,
+        "where next ranks by XP per hour, not total XP")
+    advice.zones[1].rank, advice.zones[2].rank = 1, 2
+    Rec.SortZones(advice.zones, "xph")
+    check(advice.zones[1].areaId == ZONE_FAR, "the XP/h sort follows the XP an hour shown")
+    for _, z in ipairs(advice.zones) do
+        if z.areaId == ZONE_FAR then check(z.travel == Rec.OTHER_CONTINENT_SECONDS, "a sea crossing is a flat time") end
+    end
+    check(advice.zones[1].travel > 0 and advice.zones[1].xpPerHour < 10000,
+        "XP per hour counts getting there (" .. tostring(advice.zones[1].xpPerHour) .. ")")
+    Rec.SortZones(advice.zones, "xp")
+    check(advice.zones[1].areaId == ZONE_B, "sorted by total XP, most first")
     Rec.zoneIndex = nil
 end
 
@@ -460,6 +513,40 @@ do
     check(Rec.dungeonIndex[RFK] and #Rec.dungeonIndex[RFK] == 3, "quests under a dungeon's alternative id count for the dungeon")
     check(Rec.dungeonIndex[TRAM] == nil, "a place with no dungeon quests is not a dungeon")
     check(Rec.dungeonIndex[MC] == nil, "raid quests are left out")
+    -- Where next: dungeon quests are listed under their dungeon, not the zone you pick them up in.
+    runCoroutine(Rec.BuildZoneSummaryAsync, 35, settings({includeDungeons = true}))
+    local byArea = {}
+    for _, z in ipairs(Rec.zoneSummary.zones) do byArea[z.areaId] = z end
+    check(byArea[RFD] and byArea[RFD].dungeon and byArea[RFD].count == 3,
+        "a dungeon is its own entry in where next, with the quests you can pick up for it")
+    check(byArea[17] and byArea[17].maxLevel < 37, "its quests aren't counted again in the zone they're picked up in")
+    -- With the Dungeon Journal, dungeons are split the way they're run: Lower and Upper Blackrock Spire.
+    ns.Providers = {}
+    ns.Providers.JournalDungeons = function()
+        return {{name = "Lower Razorfen Downs", minLevel = 35, maxLevel = 40, quests = {{id = 4}, {id = 5}}},
+            {name = "Upper Razorfen Downs", minLevel = 35, maxLevel = 40, quests = {{id = 7}, {id = 5}}},
+            {name = "Nowhere Keep", minLevel = 30, maxLevel = 40, quests = {{id = 11}}}}
+    end
+    runCoroutine(Rec.BuildZoneSummaryAsync, 35, settings())
+    local byName = {}
+    for _, z in ipairs(Rec.zoneSummary.zones) do if z.name then byName[z.name] = z end end
+    check(byName["Lower Razorfen Downs"] and byName["Lower Razorfen Downs"].count == 2
+        and byName["Upper Razorfen Downs"] and byName["Upper Razorfen Downs"].count == 1
+        and byName["Lower Razorfen Downs"].areaId == RFD,
+        "the Journal's split dungeons are separate entries, in Questie's instance; a shared quest counts once")
+    check(byName["Razorfen Kraul"] and byName["Razorfen Kraul"].count >= 1,
+        "quests Questie files under a dungeon the Journal doesn't list still have an entry")
+    check(byArea and byName["Nowhere Keep"] == nil, "a dungeon that can't be placed isn't listed")
+    local zone17
+    for _, z in ipairs(Rec.zoneSummary.zones) do if z.areaId == 17 and not z.dungeon then zone17 = z end end
+    check(zone17 and zone17.count >= 1, "... and its quests still count in their zone")
+    ns.Providers = nil
+    check(Rec.DungeonRunMinutes("Upper Blackrock Spire") == 55 and Rec.DungeonRunMinutes("Lower Blackrock Spire") == 90 and Rec.DungeonRunMinutes("Razorfen Downs") == 45
+        and Rec.DungeonRunMinutes("Stratholme: Undead") == 45 and Rec.DungeonRunMinutes("Stratholme: Living") == 60
+        and Rec.DungeonRunMinutes("Dire Maul: East") == 60 and Rec.DungeonRunMinutes("Blackrock Depths") == 180
+        and Rec.DungeonRunMinutes("Dire Maul") == 180,
+        "a dungeon run is 45 minutes, longer for the big late dungeons")
+    Rec.zoneSummary = nil
 
     local list = Rec.DungeonAdvice(32, settings())
     local byId = {}

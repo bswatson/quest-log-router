@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- "Where next" lists every zone with quests left for you, not just the top three, and can be sorted
+  by XP an hour, total XP, level or number of quests. Each zone shows the XP it holds in all next to
+  its XP an hour. The zone you're in is listed too, marked "you're here".
+- Dungeons are listed in "Where next" as their own entries, with the dungeon quests you can pick up
+  for them (wherever their givers are; a dungeon you skipped isn't listed). With the Dungeon Journal
+  or Attune, dungeons are split the way they're run: Lower and Upper Blackrock Spire are separate. A
+  dungeon counts 45 minutes for the run (three hours for Blackrock Depths, an hour and a half for
+  Lower Blackrock Spire and Scholomance, 55 minutes for Upper Blackrock Spire, an hour for each Dire
+  Maul wing and Stratholme's living side) plus the trips to its givers, and a group of five's share
+  of the kill XP. A zone no longer counts dungeon quests picked up there.
+- Shift-click a zone or dungeon in "Where next" to leave it off the list (say, a zone with one quest
+  left). Left off ones are listed at the bottom with a Bring back button.
+- It counts every quest from green up to orange. Red quests, ones you can't pick up yet, and ones
+  that will be grey at the level it plans for (where your route ends) are left out.
+- A zone's XP an hour now counts walking between its quest givers, objectives and hand-ins, trips
+  out of the zone for work or a hand-in elsewhere, and getting there. Sorting by XP/h follows the
+  number shown.
 - Dungeons you've cleared are now recognised: Quest Log Router reads the final-boss kills the Dungeon
   Journal records for your character, so the Dungeons tab marks them "cleared" and the dungeon pick
   passes over a cleared dungeon with no quests left for you. Before, it asked the Dungeon Journal for a
