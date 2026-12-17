@@ -3129,6 +3129,8 @@ end
 Rec.ZONE_LEVELS_ABOVE = 4
 
 local dungeonSources -- the dungeons and their quests (below, with "Dungeons at your level")
+-- Dungeon Journal and Attune names that are nothing like Questie's.
+Rec.DUNGEON_ALIASES = {["Sunken Temple"] = "The Temple of Atal'Hakkar"}
 
 -- A dungeon's mob XP is shared with your group: a full group of five gets a 40% bonus, split five ways.
 Rec.GROUP_XP_SHARE = 1.4 / 5
@@ -3168,9 +3170,6 @@ function Rec.BuildZoneSummaryAsync(level, settings)
     for _, ids in pairs(Rec.dungeonIndex or {}) do
         for _, questId in ipairs(ids) do inDungeon[questId] = true end
     end
-    for _, dg in ipairs(dungeons) do
-        for _, questId in ipairs(dg.ids) do inDungeon[questId] = true end
-    end
 
     local function add(area, ids, candidateSettings, dungeon, name)
         local count, newCount, minL, maxL = 0, 0, nil, nil
@@ -3207,11 +3206,20 @@ function Rec.BuildZoneSummaryAsync(level, settings)
     end
 
     for area, ids in pairs(Rec.zoneIndex or {}) do add(area, ids, zoneSettings) end
-    -- "Lower Blackrock Spire" is in the instance Questie calls "Blackrock Spire".
+    -- "Lower Blackrock Spire" is in the instance Questie calls "Blackrock Spire", "Hall of Thanes" in "The
+    -- Hall of Thanes", and "Sunken Temple" is "The Temple of Atal'Hakkar".
+    local function plain(name) return (name:gsub("^The ", "")) end
     local function areaFor(dg)
         if dg.areaId then return dg.areaId end
+        local name = plain(Rec.DUNGEON_ALIASES[dg.name] or dg.name)
         for areaId, d in pairs(Rec.dungeons or {}) do
-            if d.name and dg.name:find(d.name, 1, true) then return areaId end
+            if d.name and name:find(plain(d.name), 1, true) then return areaId end
+        end
+    end
+    -- A dungeon that can't be placed leaves its quests to the zones they're picked up in.
+    for _, dg in ipairs(dungeons) do
+        if areaFor(dg) then
+            for _, questId in ipairs(dg.ids) do inDungeon[questId] = true end
         end
     end
     -- A quest shared by several wings counts once, for the first. A dungeon skipped under Questie's

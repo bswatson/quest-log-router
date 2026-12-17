@@ -524,7 +524,8 @@ do
     ns.Providers = {}
     ns.Providers.JournalDungeons = function()
         return {{name = "Lower Razorfen Downs", minLevel = 35, maxLevel = 40, quests = {{id = 4}, {id = 5}}},
-            {name = "Upper Razorfen Downs", minLevel = 35, maxLevel = 40, quests = {{id = 7}, {id = 5}}}}
+            {name = "Upper Razorfen Downs", minLevel = 35, maxLevel = 40, quests = {{id = 7}, {id = 5}}},
+            {name = "Nowhere Keep", minLevel = 30, maxLevel = 40, quests = {{id = 11}}}}
     end
     runCoroutine(Rec.BuildZoneSummaryAsync, 35, settings())
     local byName = {}
@@ -535,6 +536,10 @@ do
         "the Journal's split dungeons are separate entries, in Questie's instance; a shared quest counts once")
     check(byName["Razorfen Kraul"] and byName["Razorfen Kraul"].count >= 1,
         "quests Questie files under a dungeon the Journal doesn't list still have an entry")
+    check(byArea and byName["Nowhere Keep"] == nil, "a dungeon that can't be placed isn't listed")
+    local zone17
+    for _, z in ipairs(Rec.zoneSummary.zones) do if z.areaId == 17 and not z.dungeon then zone17 = z end end
+    check(zone17 and zone17.count >= 1, "... and its quests still count in their zone")
     ns.Providers = nil
     check(Rec.DungeonRunMinutes("Upper Blackrock Spire") == 90 and Rec.DungeonRunMinutes("Razorfen Downs") == 45,
         "a dungeon run is 45 minutes, longer for the big late dungeons")
