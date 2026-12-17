@@ -964,41 +964,55 @@ local function renderLog(plan)
 
 end
 
--- Where next: zones ranked by XP an hour for when this area runs dry.
+-- Where next: every zone with quests left for you, sorted by XP an hour, level or number of quests.
+local ZONE_SORT_LABELS = {xph = "XP/h", level = "Level", quests = "Quests"}
+
 local function renderZones(plan)
     gap(4)
     addRow({text = c("head", "Where next"), font = "big", height = 26})
     local z = plan.zones
-    if z and #z.best > 0 then
+    local zones = z and z.zones or {}
+    if #zones > 0 then
+        local sortBy = ZONE_SORT_LABELS[ns.settings.zoneSort] and ns.settings.zoneSort or "xph"
+        local actions = {}
+        for _, key in ipairs(ns.Recommender.ZONE_SORTS) do
+            actions[#actions + 1] = {ZONE_SORT_LABELS[key], function()
+                ns.settings.zoneSort = key
+                ns.Recommender.SortZones(zones, key)
+                UI.Render(lastPlan)
+            end, key == sortBy and "primary" or "plain"}
+        end
+        addRow({text = c("grey", "Sort by"), height = 26, actions = actions})
         local note = z.moveOn and "time to move on" or string.format("%s: %d left", z.current.name, z.current.count)
-        local title = (z.level and z.level > (plan.level or 0)) and ("Where next, at level " .. z.level) or "Where next"
-        if section("zones", title, #z.best, note, true) then
-            for _, best in ipairs(z.best) do
-                local range = best.minLevel == best.maxLevel and tostring(best.minLevel) or (best.minLevel .. "-" .. best.maxLevel)
+        local title = (z.level and z.level > (plan.level or 0)) and ("Zones at level " .. z.level) or "Zones"
+        if section("zones", title, #zones, note, true) then
+            for _, zone in ipairs(zones) do
+                local range = zone.minLevel == zone.maxLevel and tostring(zone.minLevel) or (zone.minLevel .. "-" .. zone.maxLevel)
                 local extra = {}
-                if best.newCount and best.newCount > 0 then extra[#extra + 1] = c("new", best.newCount .. " new") end
-                if best.onRoute then extra[#extra + 1] = c("grey", "on your route") end
-                if best.otherContinent then extra[#extra + 1] = c("grey", "other continent") end
-                local areaId = best.areaId
+                if zone.here then extra[#extra + 1] = c("green", "you're here") end
+                if zone.newCount and zone.newCount > 0 then extra[#extra + 1] = c("new", zone.newCount .. " new") end
+                if zone.onRoute then extra[#extra + 1] = c("grey", "on your route") end
+                if zone.otherContinent then extra[#extra + 1] = c("grey", "other continent") end
+                local areaId = zone.areaId
                 gap(6)
                 addRow({bg = "panel", icon = ICON.zone, iconSize = 22, height = 44, font = "heading",
-                    text = c("white", best.name) .. "\n" .. c("grey", string.format("%d quests, level %s", best.count, range)
-                        .. (best.levelIn and (" · a level in " .. duration(best.levelIn)) or ""))
+                    text = c("white", zone.name) .. "\n" .. c("grey", string.format("%d quests, level %s", zone.count, range)
+                        .. (zone.levelIn and (" · a level in " .. duration(zone.levelIn)) or ""))
                         .. (#extra > 0 and ("\n" .. table.concat(extra, ", ")) or ""),
-                    right = best.xpPerHour and c("green", thousands(best.xpPerHour) .. " XP/h") or nil,
-                    tooltip = {best.name, best.count .. " quests you can pick up" .. (z.level and (" at level " .. z.level) or ""),
-                        "Quest levels " .. range,
+                    right = zone.xpPerHour and c("green", thousands(zone.xpPerHour) .. " XP/h") or nil,
+                    tooltip = {zone.name, zone.count .. " quests you can pick up" .. (z.level and (" at level " .. z.level) or ""),
+                        "Quest levels " .. range .. " (up to orange; red ones are too hard to start and aren't counted)",
                         string.format("Doing them, lowest first: about %s XP (hand-ins and kills) in about %s%s",
-                            thousands(best.xp or 0), duration(best.seconds), (best.endLevel and z.level and best.endLevel > z.level)
-                            and (", reaching level " .. best.endLevel) or ""),
-                        string.format("Getting there: about %s. Ranked by XP per hour, travel included.", duration(best.travel or 0)),
+                            thousands(zone.xp or 0), duration(zone.seconds), (zone.endLevel and z.level and zone.endLevel > z.level)
+                            and (", reaching level " .. zone.endLevel) or ""),
+                        "XP an hour once you're there: getting there isn't counted.",
                         "Quests you've outlevelled by the time you get to them count for less.",
                         "Click to open its map."},
                     onClick = function() openMap(areaId) end})
             end
         end
     end
-    if not (z and #z.best > 0) then
+    if #zones == 0 then
         addRow({text = c("grey", "Quest Log Router is still reading the quest database, or no zone at your level has quests left."), height = 32})
     end
 end

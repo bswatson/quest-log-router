@@ -3060,9 +3060,16 @@ function Rec.ZoneRun(quests, level, perKill)
     return total, seconds, L, weighted
 end
 
+-- "Where next" counts every quest up to orange (this many levels above you): red ones are too hard to
+-- start. Grey quests (no XP) and ones you can't pick up yet are left out by Rec.IsCandidate, so every
+-- zone listed still has XP in it.
+Rec.ZONE_LEVELS_ABOVE = 4
+
 function Rec.BuildZoneSummaryAsync(level, settings)
     local src = S()
     local summary, n = {}, 0
+    -- Every quest that still gives XP, green to orange, whatever the suggestions' own limit is.
+    local zoneSettings = setmetatable({maxLevelAbove = Rec.ZONE_LEVELS_ABOVE}, {__index = settings})
     local pace = ns.Pace and ns.Pace.Calibration and ns.Pace.Calibration()
     local perKill = pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL
     for area, ids in pairs(Rec.zoneIndex or {}) do
@@ -3071,16 +3078,14 @@ function Rec.BuildZoneSummaryAsync(level, settings)
         for _, questId in ipairs(ids) do
             n = n + 1
             ns.Yield()
-            if Rec.IsCandidate(questId, level, settings) then
+            if Rec.IsCandidate(questId, level, zoneSettings) then
                 local qLevel = src.QuestLevels(questId)
-                if not src.IsReducedXP(qLevel, level) then
-                    count = count + 1
-                    local isNew = src.IsNewContent(questId)
-                    if isNew then newCount = newCount + 1 end
-                    minL = math.min(minL or qLevel, qLevel)
-                    maxL = math.max(maxL or qLevel, qLevel)
-                    quests[#quests + 1] = {questId = questId, qLevel = qLevel, isNew = isNew}
-                end
+                count = count + 1
+                local isNew = src.IsNewContent(questId)
+                if isNew then newCount = newCount + 1 end
+                minL = math.min(minL or qLevel, qLevel)
+                maxL = math.max(maxL or qLevel, qLevel)
+                quests[#quests + 1] = {questId = questId, qLevel = qLevel, isNew = isNew}
             end
         end
         if count > 0 then
@@ -3106,71 +3111,66 @@ end
 -- average), a couple of minutes' ride, and getting to and from the docks.
 Rec.OTHER_CONTINENT_SECONDS = 6 * 60
 
-local zoneTravel = {} -- areaId -> {seconds, at}: asked at most once a minute per zone
----Seconds from where you are to the middle of a zone, from Shortest Path Forever, or nil.
-function Rec.ZoneTravelSeconds(areaId)
-    local P = ns.Providers
-    if not (P and P.HasTravel and P.HasTravel()) then return nil end
-    local now = GetTime and GetTime() or 0
-    local cached = zoneTravel[areaId]
-    if cached and now - cached.at < 60 then return cached.seconds end
-    local src = S()
-    local uiMap = src.UiMapFor and src.UiMapFor(areaId)
-    local seconds = uiMap and P.TravelSeconds(uiMap, 0.5, 0.5) or nil
-    zoneTravel[areaId] = {seconds = seconds, at = now}
-    return seconds
+-- How "Where next" can be sorted: by XP an hour (the default), by level, or by how many quests.
+Rec.ZONE_SORTS = {"xph", "level", "quests"}
+
+local zoneOrder = {
+    -- XP an hour, with new content counted extra and a zone too thin to carry you a whole level counted
+    -- in proportion, so one quick quest can't top the list.
+    xph = function(a, b) return a.rank > b.rank end,
+    level = function(a, b)
+        if a.minLevel ~= b.minLevel then return (a.minLevel or 0) < (b.minLevel or 0) end
+        return (a.maxLevel or 0) < (b.maxLevel or 0)
+    end,
+    quests = function(a, b) return a.count > b.count end,
+}
+
+---Sorts "Where next" zones in place by `by` ("xph", "level" or "quests"; anything else is "xph").
+---Ties go by XP an hour, then by zone.
+function Rec.SortZones(zones, by)
+    local first = zoneOrder[by] or zoneOrder.xph
+    table.sort(zones, function(a, b)
+        if first(a, b) then return true end
+        if first(b, a) then return false end
+        if a.rank ~= b.rank then return a.rank > b.rank end
+        return a.areaId < b.areaId
+    end)
+    return zones
 end
 
----@return table {current = entry?, best = {entries}, moveOn = boolean}
+---Every zone with quests you could pick up at the level the route ends at, with XP an hour from doing
+---them. Getting there isn't counted: the zones are compared on what they give once you're there.
+---@return table {level, current = {areaId, name, count}, zones = {entries}, moveOn = boolean}
 function Rec.ZoneAdvice(plan, settings)
     local sum = Rec.zoneSummary
     if not sum or not plan.player then return nil end
     local src = S()
     local current = src.CurrentAreaId()
     local currentEntry
-    local best = {}
-    for _, z in ipairs(sum.zones) do
-        if z.areaId == current then currentEntry = z end
-    end
     local onRoute = {}
     for _, stop in ipairs(plan.stops) do
         if stop.loc.areaId then onRoute[stop.loc.areaId] = true end
     end
-    -- Ranked by XP per hour, getting there included: a zone that gets you your next level in half the
-    -- time is the better one, even with fewer quests. A zone too thin to carry you a whole level counts
-    -- in proportion, so one quick quest can't top the list.
     local levelXP = Rec.XP_TO_LEVEL[sum.level] or 0
-    local last = plan.stops[#plan.stops]
-    local from = last and last.loc or plan.player
-    local candidates = {}
+    local zones = {}
     for _, z in ipairs(sum.zones) do
-        if z.areaId ~= current then
-            local centre = src.ToWorld(z.areaId, 50, 50)
-            local otherContinent = centre and centre.inst ~= plan.player.inst or false
-            -- Shortest Path Forever knows the real way (flights, boats and zeppelins on their timetables).
-            local travel = Rec.ZoneTravelSeconds(z.areaId)
-                or (otherContinent and Rec.OTHER_CONTINENT_SECONDS)
-                or (centre and Geo.Distance(from, centre) / Geo.groundSpeed) or 0
-            local seconds = (z.seconds or 0) + travel
-            local rate = (z.xp and z.xp > 0 and seconds > 0) and z.xp / seconds * 3600 or nil
-            local fill = (levelXP > 0 and z.xp) and math.min(1, z.xp / levelXP) or 1
-            candidates[#candidates + 1] = {
-                areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
-                minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp, seconds = z.seconds, endLevel = z.endLevel,
-                travel = travel, xpPerHour = rate,
-                -- Time to gain a level there, travel included.
-                levelIn = (rate and levelXP > 0 and z.xp >= levelXP) and (levelXP / rate * 3600 + travel) or nil,
-                otherContinent = otherContinent,
-                onRoute = onRoute[z.areaId] or false,
-                rank = rate and (rate * fill * (z.weight / math.max(1, z.xp))) or z.weight,
-            }
-        end
+        if z.areaId == current then currentEntry = z end
+        local centre = src.ToWorld(z.areaId, 50, 50)
+        local rate = (z.xp and z.xp > 0 and (z.seconds or 0) > 0) and z.xp / z.seconds * 3600 or nil
+        local fill = (levelXP > 0 and z.xp) and math.min(1, z.xp / levelXP) or 1
+        zones[#zones + 1] = {
+            areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
+            minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp, seconds = z.seconds, endLevel = z.endLevel,
+            xpPerHour = rate,
+            -- Time to gain a level there, once you've arrived.
+            levelIn = (rate and levelXP > 0 and z.xp >= levelXP) and (levelXP / rate * 3600) or nil,
+            otherContinent = centre and centre.inst ~= plan.player.inst or false,
+            here = z.areaId == current,
+            onRoute = onRoute[z.areaId] or false,
+            rank = rate and (rate * fill * (z.weight / math.max(1, z.xp))) or z.weight,
+        }
     end
-    table.sort(candidates, function(a, b)
-        if a.rank ~= b.rank then return a.rank > b.rank end
-        return a.areaId < b.areaId
-    end)
-    for i = 1, math.min(settings.maxZones, #candidates) do best[i] = candidates[i] end
+    Rec.SortZones(zones, settings.zoneSort)
     local localWork = 0
     for _, stop in ipairs(plan.stops) do
         if stop.loc.areaId == current then localWork = localWork + 1 end
@@ -3179,7 +3179,7 @@ function Rec.ZoneAdvice(plan, settings)
     return {
         level = sum.level, -- the level these were picked for: where this route ends
         current = {areaId = current, name = src.ZoneName(current), count = available},
-        best = best,
+        zones = zones,
         moveOn = available < settings.moveOnBelow and localWork <= 1,
     }
 end

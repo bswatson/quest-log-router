@@ -33,7 +33,7 @@ local DEFAULTS = {
     flightPathDetour = 300,  -- yards: ... when it costs at most this much extra walking
     useHearth = true,        -- plan a hearthstone trip when it saves real travel or frees quest log room sooner
     xpTravelSlack = 0.075,  -- extra travel (fraction) allowed when reordering hand-ins for XP per hour
-    maxZones = 3,
+    zoneSort = "xph",       -- "Where next" order: "xph" (XP an hour), "level" or "quests"
     moveOnBelow = 3,        -- suggest a new zone when fewer quests than this are left to pick up here
     replanDistance = 200,   -- yards moved before the plan is redone
 }
@@ -163,7 +163,7 @@ local function inputSignature(log)
     local s = ns.settings
     local settingsSig = {}
     for _, k in ipairs({"followUpDepth", "followUpRange", "stopRadius", "maxStops", "maxSuggestions", "maxDetour",
-        "maxLevelAbove", "includeDungeons", "includePvP", "maxZones", "moveOnBelow", "lowLevelMaxDetour",
+        "maxLevelAbove", "includeDungeons", "includePvP", "moveOnBelow", "lowLevelMaxDetour",
         "lowLevelMaxSeconds"}) do
         settingsSig[#settingsSig + 1] = tostring(s[k])
     end

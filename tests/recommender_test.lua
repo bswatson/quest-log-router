@@ -80,7 +80,7 @@ end
 local function settings(over)
     local s = {
         followUpDepth = 1, followUpRange = 1500, stopRadius = 90, maxStops = 10, maxSuggestions = 6,
-        maxDetour = 900, maxLevelAbove = 3, includeDungeons = false, maxZones = 3, moveOnBelow = 3,
+        maxDetour = 900, maxLevelAbove = 3, includeDungeons = false, moveOnBelow = 3,
         lowLevelMaxDetour = 150, lowLevelMaxSeconds = 120,
     }
     for k, v in pairs(over or {}) do s[k] = v end
@@ -355,6 +355,10 @@ do
         [5] = {level = 10, req = 8, area = ZONE_FAR},
         [6] = {level = 10, req = 8, area = ZONE_FAR, completed = true},
         [7] = {level = 30, req = 25, area = ZONE_FAR},
+        [8] = {level = 14, req = 10, area = ZONE_FAR}, -- orange at 10: counted
+        [9] = {level = 15, req = 10, area = ZONE_FAR}, -- red at 10: too hard to start
+        [10] = {level = 12, req = 11, area = ZONE_FAR}, -- can't pick it up until 11
+        [16] = {level = 3, req = 1, area = ZONE_FAR}, -- green (reduced XP) still gives XP: counted
     }
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = quests}
     ns.Source = fakeSource(world)
@@ -366,20 +370,30 @@ do
     for _, z in ipairs(Rec.zoneSummary.zones) do zones[z.areaId] = z end
     check(Rec.zoneSummary.zones[1].areaId == ZONE_B, "zone with the most quests is first")
     check(zones[ZONE_B].count == 3 and zones[ZONE_B].minLevel == 10 and zones[ZONE_B].maxLevel == 12, "count and level range per zone")
-    check(zones[ZONE_FAR].count == 1, "completed and too-high quests are not counted")
+    check(zones[ZONE_FAR].count == 3 and zones[ZONE_FAR].maxLevel == 14 and zones[ZONE_FAR].minLevel == 3,
+        "green to orange quests are counted; completed, red and not-yet-startable ones are not")
 
-    local advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings())
+    local advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings({maxLevelAbove = 1}))
     check(advice.current.areaId == ZONE_A and advice.current.count == 1, "current zone reports what is left in it")
-    check(#advice.best == 2 and advice.best[1].areaId == ZONE_B, "best zones exclude the current one")
-    check(advice.best[2].otherContinent == true and advice.best[1].otherContinent == false, "other continent is flagged")
+    check(#advice.zones == 3, "every zone with quests is listed, the one you're in too")
+    local byArea = {}
+    for _, z in ipairs(advice.zones) do byArea[z.areaId] = z end
+    check(byArea[ZONE_A].here == true and byArea[ZONE_B].here == false, "the zone you're in is marked")
+    check(byArea[ZONE_FAR].otherContinent == true and byArea[ZONE_B].otherContinent == false, "other continent is flagged")
     check(advice.moveOn == true, "few quests left and no work here: time to move on")
+    Rec.SortZones(advice.zones, "level")
+    check(advice.zones[1].areaId == ZONE_FAR and advice.zones[3].areaId == ZONE_B, "sorted by level, lowest first")
+    Rec.SortZones(advice.zones, "quests")
+    check(advice.zones[3].areaId == ZONE_A and advice.zones[1].count >= advice.zones[2].count, "sorted by quests, most first")
+    advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings({zoneSort = "level"}))
+    check(advice.zones[1].areaId == ZONE_FAR, "the saved sort is used")
 
     advice = Rec.ZoneAdvice({player = world.player, stops = {{loc = P(0, 0)}, {loc = P(50, 0)}}}, settings())
     check(advice.moveOn == false, "still work planned in this zone: stay")
     advice = Rec.ZoneAdvice({player = world.player, stops = {{loc = P(900, 0, ZONE_B)}}}, settings())
-    check(advice.best[1].onRoute == true and advice.best[2].onRoute == false, "zones your plan already visits are marked")
-    advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings({maxZones = 1}))
-    check(#advice.best == 1, "best zones capped at maxZones")
+    for _, z in ipairs(advice.zones) do byArea[z.areaId] = z end
+    check(byArea[ZONE_B].onRoute == true and byArea[ZONE_FAR].onRoute == false, "zones your plan already visits are marked")
+    Rec.zoneIndex = nil
 end
 do
     -- At level 11: three low quests pay less than two at your level. Ranked by XP, not count.
@@ -414,8 +428,10 @@ do
         {areaId = ZONE_FAR, count = 9, newCount = 0, minLevel = 10, maxLevel = 14, xp = 10000, seconds = 3600, weight = 10000},
     }}
     local advice = Rec.ZoneAdvice({player = P(0, 0), stops = {}}, settings())
-    check(advice.best[1].areaId == ZONE_FAR and advice.best[1].xpPerHour > advice.best[2].xpPerHour,
-        "where next ranks by XP per hour, travel included, not total XP")
+    check(advice.zones[1].areaId == ZONE_FAR and advice.zones[1].xpPerHour > advice.zones[2].xpPerHour,
+        "where next ranks by XP per hour, not total XP")
+    check(advice.zones[1].xpPerHour == 10000,
+        "XP per hour leaves out getting there (" .. tostring(advice.zones[1].xpPerHour) .. ")")
     Rec.zoneIndex = nil
 end
 

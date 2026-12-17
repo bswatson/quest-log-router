@@ -71,7 +71,7 @@ UnitLevel = function() return 30 end
 
 local settings = {
     followUpDepth = 1, followUpRange = 1500, stopRadius = 90, maxStops = 10, maxSuggestions = 6,
-    maxDetour = 900, maxLevelAbove = 3, includeDungeons = false, includePvP = false, maxZones = 3,
+    maxDetour = 900, maxLevelAbove = 3, includeDungeons = false, includePvP = false,
     moveOnBelow = 3, lowLevelMaxDetour = 150, lowLevelMaxSeconds = 120,
     questLogSize = 40, -- the stress log is bigger than a real one
 }

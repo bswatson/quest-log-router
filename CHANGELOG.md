@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- "Where next" lists every zone with quests left for you, not just the top three, and can be sorted
+  by XP an hour, level or number of quests. It counts every quest from green up to orange; red
+  quests and ones you can't pick up yet are left out of a zone's XP an hour.
+- A zone's XP an hour no longer counts the trip there: zones are compared on what they give once
+  you've arrived. The zone you're in is listed too, marked "you're here".
+
 ## 1.2.0
 
 - Time estimates are closer to real play. Checked against a week of play, the plan's times ran about
