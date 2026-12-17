@@ -3148,8 +3148,12 @@ Rec.LONG_DUNGEON_MINUTES = {
     {{"Dire Maul"}, 60},              -- each wing
 }
 
+-- Without the Dungeon Journal or Attune a dungeon isn't split into wings: all of them, one after another.
+Rec.WHOLE_DUNGEON_MINUTES = {["Dire Maul"] = 180, ["Stratholme"] = 105}
+
 ---Minutes for one run of the dungeon called `name`.
 function Rec.DungeonRunMinutes(name)
+    if name and Rec.WHOLE_DUNGEON_MINUTES[name] then return Rec.WHOLE_DUNGEON_MINUTES[name] end
     for _, rule in ipairs(Rec.LONG_DUNGEON_MINUTES) do
         local all = name ~= nil
         for _, word in ipairs(rule[1]) do

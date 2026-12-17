@@ -543,7 +543,8 @@ do
     ns.Providers = nil
     check(Rec.DungeonRunMinutes("Upper Blackrock Spire") == 90 and Rec.DungeonRunMinutes("Razorfen Downs") == 45
         and Rec.DungeonRunMinutes("Stratholme: Undead") == 45 and Rec.DungeonRunMinutes("Stratholme: Living") == 60
-        and Rec.DungeonRunMinutes("Dire Maul: East") == 60 and Rec.DungeonRunMinutes("Blackrock Depths") == 120,
+        and Rec.DungeonRunMinutes("Dire Maul: East") == 60 and Rec.DungeonRunMinutes("Blackrock Depths") == 120
+        and Rec.DungeonRunMinutes("Dire Maul") == 180,
         "a dungeon run is 45 minutes, longer for the big late dungeons")
     Rec.zoneSummary = nil
 
