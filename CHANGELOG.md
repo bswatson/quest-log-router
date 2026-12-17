@@ -6,8 +6,9 @@
   by XP an hour, total XP, level or number of quests. Each zone shows the XP it holds in all next to
   its XP an hour. The zone you're in is listed too, marked "you're here".
 - Dungeons are listed in "Where next" as their own entries, with the dungeon quests you can pick up
-  for them (wherever their givers are; a dungeon you skipped isn't listed). A dungeon counts an hour
-  for the run plus the trips to its givers, and a group of five's share of the kill XP. A zone no
+  for them (wherever their givers are; a dungeon you skipped isn't listed). A dungeon counts 45 minutes
+  for the run (one and a half to two hours for Blackrock Depths and Spire, Stratholme, Scholomance
+  and Dire Maul) plus the trips to its givers, and a group of five's share of the kill XP. A zone no
   longer counts dungeon quests picked up there.
 - It counts every quest from green up to orange. Red quests, ones you can't pick up yet, and ones
   that will be grey at the level it plans for (where your route ends) are left out.

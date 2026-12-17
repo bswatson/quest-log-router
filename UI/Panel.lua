@@ -1011,7 +1011,7 @@ local function renderZones(plan)
                             duration(zone.travel or 0)),
                         "Quests you've outlevelled by the time you get to them count for less.",
                         "Click to open its map.",
-                        zone.dungeon and "Dungeon quests, wherever you pick them up: an hour for the run, plus the trips to their givers. Kill XP is a group of five's share." or nil},
+                        zone.dungeon and string.format("Dungeon quests, wherever you pick them up: %d minutes for the run, plus the trips to their givers. Kill XP is a group of five's share.", ns.Recommender.DungeonRunMinutes(zone.name)) or nil},
                     onClick = function() openMap(areaId) end})
             end
         end

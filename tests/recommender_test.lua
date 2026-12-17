@@ -363,6 +363,8 @@ do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = quests}
     ns.Source = fakeSource(world)
     runCoroutine(Rec.BuildZoneIndexAsync)
+    check(Rec.DungeonRunMinutes("Upper Blackrock Spire") == 90 and Rec.DungeonRunMinutes("Razorfen Downs") == 45,
+        "a dungeon run is 45 minutes, longer for the big late dungeons")
     Rec.zoneSummary = nil
     check(Rec.ZoneAdvice({player = world.player, stops = {}}, settings()) == nil, "no advice before the summary exists")
     ns.Source.IsTrivialAt = function(q, L) return L - q > 10 end

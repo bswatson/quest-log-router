@@ -3131,8 +3131,22 @@ Rec.ZONE_LEVELS_ABOVE = 4
 -- A dungeon's mob XP is shared with your group: a full group of five gets a 40% bonus, split five ways.
 Rec.GROUP_XP_SHARE = 1.4 / 5
 -- One run of a dungeon: finding a group, getting everyone there, and clearing it. Its quests' own kills
--- happen during the run, so they aren't timed again.
-Rec.DUNGEON_RUN_MINUTES = 60
+-- happen during the run, so they aren't timed again. Most take about 45 minutes; the big late ones
+-- take one to two hours (Brian's runs, Dec 2026).
+Rec.DUNGEON_RUN_MINUTES = 45
+Rec.LONG_DUNGEON_MINUTES = {
+    ["Blackrock Depths"] = 120, ["Blackrock Spire"] = 90, ["Stratholme"] = 90, ["Scholomance"] = 90,
+    ["Dire Maul"] = 90,
+}
+
+---Minutes for one run of the dungeon called `name` (matched loosely: "Upper Blackrock Spire" counts as
+---Blackrock Spire).
+function Rec.DungeonRunMinutes(name)
+    for key, minutes in pairs(Rec.LONG_DUNGEON_MINUTES) do
+        if name and name:find(key, 1, true) then return minutes end
+    end
+    return Rec.DUNGEON_RUN_MINUTES
+end
 
 function Rec.BuildZoneSummaryAsync(level, settings)
     local src = S()
@@ -3175,7 +3189,10 @@ function Rec.BuildZoneSummaryAsync(level, settings)
         -- happen during one run; the trips to its givers and hand-ins (mostly outside) still count.
         local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, dungeon and 0 or perKill, area,
             dungeon and Rec.GROUP_XP_SHARE or nil)
-        if dungeon then seconds = seconds + Rec.DUNGEON_RUN_MINUTES * 60 end
+        if dungeon then
+            local d = Rec.dungeons and Rec.dungeons[area]
+            seconds = seconds + Rec.DungeonRunMinutes(d and d.name) * 60
+        end
         summary[#summary + 1] = {
             areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
             xp = xp, seconds = seconds, endLevel = endLevel, dungeon = dungeon,
