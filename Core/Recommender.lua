@@ -3140,8 +3140,9 @@ Rec.GROUP_XP_SHARE = 1.4 / 5
 Rec.DUNGEON_RUN_MINUTES = 45
 -- Checked in order, by words in the dungeon's name (Dungeon Journal and Attune name each wing).
 Rec.LONG_DUNGEON_MINUTES = {
-    {{"Blackrock Depths"}, 120},
-    {{"Blackrock Spire"}, 90},       -- Lower and Upper, each
+    {{"Blackrock Depths"}, 180},      -- a full clear
+    {{"Upper Blackrock Spire"}, 55},
+    {{"Blackrock Spire"}, 90},        -- Lower
     {{"Scholomance"}, 90},
     {{"Stratholme", "Undead"}, 45},
     {{"Stratholme"}, 60},             -- Living side
@@ -3149,7 +3150,7 @@ Rec.LONG_DUNGEON_MINUTES = {
 }
 
 -- Without the Dungeon Journal or Attune a dungeon isn't split into wings: all of them, one after another.
-Rec.WHOLE_DUNGEON_MINUTES = {["Dire Maul"] = 180, ["Stratholme"] = 105}
+Rec.WHOLE_DUNGEON_MINUTES = {["Dire Maul"] = 180, ["Stratholme"] = 105, ["Blackrock Spire"] = 145}
 
 ---Minutes for one run of the dungeon called `name`.
 function Rec.DungeonRunMinutes(name)
