@@ -71,6 +71,56 @@ local function stepText(step)
 end
 
 ---The whole picture, as text.
+-- Where next: what it was worked out from, and for each zone and dungeon how its XP and time add up,
+-- quest by quest, so the numbers can be checked by hand.
+local function mins(seconds) return string.format("%.1f min", (seconds or 0) / 60) end
+
+function Debug.WhereNext(plan, compact, add)
+    local Rec, Source = ns.Recommender, ns.Source
+    local z, sum = plan.zones, Rec.zoneSummary
+    add("")
+    if not (z and sum) then
+        add("== Where next: not worked out yet")
+        return
+    end
+    add(string.format("== Where next (%d entries) at level %d, sorted by %s, from %s", #z.zones, sum.level,
+        tostring(ns.settings and ns.settings.zoneSort or "xph"), place(plan.player)))
+    add(string.format("  Each quest: %d min to do once there%s, kills at %.0f s each%s, walking at %.1f yd/s in the zone; "
+        .. "a sea crossing without Shortest Path Forever is %s; dungeon kill XP is a group's share (x%.2f).",
+        Rec.QUEST_MINUTES, " (none for a complete one)", sum.perKill or Rec.SECONDS_PER_KILL,
+        ns.Pace and ns.Pace.Calibration and ns.Pace.Calibration() and " (your pace)" or "",
+        math.max(1, ns.Geo.groundSpeed or 7) / Rec.TravelFactor(), mins(Rec.OTHER_CONTINENT_SECONDS), Rec.GROUP_XP_SHARE))
+    add("  Quest log key: " .. tostring(sum.logKey))
+    for i, zone in ipairs(z.zones) do
+        add(string.format("%d. %s [area %s]%s: %d quests (%d in log), levels %s-%s, %s XP, work %s%s, travel %s, %s XP/h%s",
+            i, tostring(zone.name), tostring(zone.areaId), zone.dungeon and " dungeon" or "", zone.count, zone.logCount or 0,
+            tostring(zone.minLevel), tostring(zone.maxLevel), yd(zone.xp), mins(zone.seconds),
+            zone.runSeconds and (" (run " .. mins(zone.runSeconds) .. ")") or "", mins(zone.travel),
+            yd(zone.xpPerHour), zone.endLevel and zone.endLevel > sum.level and (", ends at level " .. zone.endLevel) or ""))
+        if not compact then
+            for _, d in ipairs(zone.details or {}) do
+                local held = d.held == "complete" and " (in log, complete)" or d.held and " (in log)" or ""
+                if d.grey then
+                    add(string.format("     %s [%s] lvl %s%s: grey at level %d, not counted", tostring(Source.QuestName(d.questId)),
+                        d.questId, tostring(d.qLevel), held, d.level))
+                else
+                    add(string.format("     %s [%s] lvl %s%s at level %d: hand-in %s + kills %s (%d) XP, %s (walk %s)",
+                        tostring(Source.QuestName(d.questId)), d.questId, tostring(d.qLevel), held, d.level, yd(d.handIn),
+                        yd(d.killXP), d.kills or 0, mins(d.seconds), mins(d.walk)))
+                end
+            end
+        end
+    end
+    if #(sum.logLeftOut or {}) > 0 then
+        add("  In your log, not counted:")
+        for _, l in ipairs(sum.logLeftOut) do
+            add(string.format("     %s [%s]%s: %s", tostring(Source.QuestName(l.questId)), l.questId,
+                l.where and (" in " .. tostring(type(l.where) == "number" and Source.ZoneName(l.where) or l.where)) or "",
+                tostring(l.reason)))
+        end
+    end
+end
+
 ---`compact`: leave out the long lists (other quests nearby, flight masters), for the debug log.
 function Debug.Text(plan, compact)
     local Rec, Source, s = ns.Recommender, ns.Source, ns.settings
@@ -259,6 +309,8 @@ function Debug.Text(plan, compact)
             end
         end
     end
+
+    Debug.WhereNext(plan, compact, add)
 
     add("")
     add("== Quest log (" .. #(plan.log or {}) .. ")")

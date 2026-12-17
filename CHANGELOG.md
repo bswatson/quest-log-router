@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- "Where next" counts the quests already in your log: each in the zone where its work is left (or its
+  dungeon), with no giver to walk to, and a complete one just for its hand-in. Each entry says how
+  many are in your log.
+- "Where next" is worked out at your level, from where you are now, instead of the level the route
+  ends at. It's worked out again when your quest log changes or a quest in it is complete.
+- `/qlr debug` shows how "Where next" adds up: what it was worked out from, and each zone's and
+  dungeon's quests with their hand-in XP, kill XP and time, plus quests in your log it didn't count
+  and why.
 - "Where next" lists every zone with quests left for you, not just the top three, and can be sorted
   by XP an hour, total XP, level or number of quests. Each zone shows the XP it holds in all next to
   its XP an hour. The zone you're in is listed too, marked "you're here".

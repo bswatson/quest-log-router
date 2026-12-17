@@ -1111,15 +1111,17 @@ do
 end
 
 do
-    -- "Where next" is for the level the route ends at.
-    ns.RebuildZoneSummary(12)
+    -- "Where next" is where to go from here, now: at your level, whatever level the route ends at.
+    ns.RebuildZoneSummary()
     gameTime = gameTime + 10
     pump()
     gameTime = gameTime + 10
     pump()
-    local endLevel = ns.state.plan.xp and ns.state.plan.xp.endLevel
-    check(endLevel and ns.Recommender.zoneSummary.level == endLevel and ns.state.plan.zones.level == endLevel,
-        "where next settles on the level you'll be when the route is done (" .. tostring(endLevel) .. ")")
+    check(ns.Recommender.zoneSummary.level == UnitLevel("player") and ns.state.plan.zones.level == UnitLevel("player"),
+        "where next is for the level you are now (" .. tostring(ns.Recommender.zoneSummary.level) .. ")")
+    check(ns.Recommender.zoneSummary.logKey == ns.Recommender.LogKey(ns.state.plan.log),
+        "where next was worked out from the quest log the plan has")
+    check(ns.Debug.Text(ns.state.plan):find("== Where next", 1, true) ~= nil, "/qlr debug shows how where next adds up")
 end
 
 do
