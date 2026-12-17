@@ -967,18 +967,26 @@ end
 -- Where next: every zone with quests left for you, sorted by XP an hour, total XP, level or number of quests.
 local ZONE_SORT_LABELS = {xph = "XP/h", xp = "Total XP", level = "Level", quests = "Quests"}
 
+-- Zones and dungeons you chose to leave off this page (shift-click), kept between sessions.
+local function zoneKey(zone) return zone.dungeon and ("dungeon:" .. tostring(zone.name)) or ("zone:" .. tostring(zone.areaId)) end
+
 local function renderZones(plan)
     gap(4)
     addRow({text = c("head", "Where next"), font = "big", height = 26})
     local z = plan.zones
-    local zones = z and z.zones or {}
+    ns.settings.skippedZones = ns.settings.skippedZones or {}
+    local skippedZones = ns.settings.skippedZones
+    local zones = {}
+    for _, zone in ipairs(z and z.zones or {}) do
+        if not skippedZones[zoneKey(zone)] then zones[#zones + 1] = zone end
+    end
     if #zones > 0 then
         local sortBy = ZONE_SORT_LABELS[ns.settings.zoneSort] and ns.settings.zoneSort or "xph"
         local actions = {}
         for _, key in ipairs(ns.Recommender.ZONE_SORTS) do
             actions[#actions + 1] = {ZONE_SORT_LABELS[key], function()
                 ns.settings.zoneSort = key
-                ns.Recommender.SortZones(zones, key)
+                ns.Recommender.SortZones(z.zones, key)
                 UI.Render(lastPlan)
             end, key == sortBy and "primary" or "plain"}
         end
@@ -1010,10 +1018,30 @@ local function renderZones(plan)
                         string.format("Getting there: about %s. XP an hour counts it, and the travel between the quests' givers, work and hand-ins.",
                             duration(zone.travel or 0)),
                         "Quests you've outlevelled by the time you get to them count for less.",
-                        "Click to open its map.",
+                        "Click to open its map. Shift-click to leave it off this list.",
                         zone.dungeon and string.format("Dungeon quests, wherever you pick them up: %d minutes for the run, plus the trips to their givers. Kill XP is a group of five's share.", ns.Recommender.DungeonRunMinutes(zone.name)) or nil},
-                    onClick = function() openMap(areaId) end})
+                    onClick = function()
+                        if IsShiftKeyDown and IsShiftKeyDown() then
+                            skippedZones[zoneKey(zone)] = zone.name
+                            UI.Render(lastPlan)
+                        else
+                            openMap(areaId)
+                        end
+                    end})
             end
+        end
+    end
+    local hidden = {}
+    for key, name in pairs(skippedZones) do hidden[#hidden + 1] = {key = key, name = tostring(name)} end
+    table.sort(hidden, function(a, b) return a.name < b.name end)
+    if #hidden > 0 and section("zonesSkipped", "Left off", #hidden, nil, false) then
+        for _, h in ipairs(hidden) do
+            addRow({indent = 1, icon = h.key:find("^dungeon:") and ICON.dungeon or ICON.zone, text = c("white", h.name),
+                tooltip = {h.name, "You left this off Where next.", "Bring it back to list it again."},
+                actions = {{"Bring back", function()
+                    skippedZones[h.key] = nil
+                    UI.Render(lastPlan)
+                end}}})
         end
     end
     if #zones == 0 then

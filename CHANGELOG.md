@@ -11,6 +11,8 @@
   for the run (three hours for Blackrock Depths, an hour and a half for Lower Blackrock Spire and
   Scholomance, 55 minutes for Upper Blackrock Spire, an hour for each Dire Maul wing and Stratholme's living side) plus the trips to its givers, and a group of five's share of the kill XP. A zone no
   longer counts dungeon quests picked up there.
+- Shift-click a zone or dungeon in "Where next" to leave it off the list (say, a zone with one quest
+  left). Left off ones are listed at the bottom with a Bring back button.
 - It counts every quest from green up to orange. Red quests, ones you can't pick up yet, and ones
   that will be grey at the level it plans for (where your route ends) are left out.
 - A zone's XP an hour now counts walking between its quest givers, objectives and hand-ins, trips
