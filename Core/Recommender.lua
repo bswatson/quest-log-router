@@ -3245,11 +3245,11 @@ function Rec.BuildZoneSummaryAsync(level, settings)
             for _, questId in ipairs(dg.ids) do
                 if not claimed[questId] then claimed[questId] = true; ids[#ids + 1] = questId end
             end
-            entries[area] = (entries[area] or 0) + 1
+            if whole then entries[whole.name] = true end
             add(area, ids, dungeonSettings, true, dg.name)
         elseif area then
             for _, questId in ipairs(dg.ids) do claimed[questId] = true end
-            entries[area] = (entries[area] or 0) + 1
+            if whole then entries[whole.name] = true end
         end
     end
     -- Quests Questie files under a dungeon that the Journal doesn't list: their own entry, under
@@ -3261,7 +3261,8 @@ function Rec.BuildZoneSummaryAsync(level, settings)
             if not claimed[questId] then rest[#rest + 1] = questId end
         end
         if #rest > 0 and d and not Rec.DungeonSkipped(d.name) then
-            add(area, rest, dungeonSettings, true, entries[area] and (d.name .. ", other quests") or d.name)
+            -- Questie has several areas called Dire Maul: wings found under any of them make these leftovers.
+            add(area, rest, dungeonSettings, true, entries[d.name] and (d.name .. ", other quests") or d.name)
         end
     end
     table.sort(summary, function(a, b)
