@@ -3214,9 +3214,35 @@ function Rec.BuildZoneSummaryAsync(level, settings)
             if d.name and dg.name:find(d.name, 1, true) then return areaId end
         end
     end
+    -- A quest shared by several wings counts once, for the first. A dungeon skipped under Questie's
+    -- name ("Blackrock Spire") covers every wing in it.
+    local claimed, entries = {}, {}
     for _, dg in ipairs(dungeons) do
         local area = areaFor(dg)
-        if area and not Rec.DungeonSkipped(dg.name) then add(area, dg.ids, dungeonSettings, true, dg.name) end
+        local whole = area and Rec.dungeons and Rec.dungeons[area]
+        if area and not Rec.DungeonSkipped(dg.name) and not (whole and Rec.DungeonSkipped(whole.name)) then
+            local ids = {}
+            for _, questId in ipairs(dg.ids) do
+                if not claimed[questId] then claimed[questId] = true; ids[#ids + 1] = questId end
+            end
+            entries[area] = (entries[area] or 0) + 1
+            add(area, ids, dungeonSettings, true, dg.name)
+        elseif area then
+            for _, questId in ipairs(dg.ids) do claimed[questId] = true end
+            entries[area] = (entries[area] or 0) + 1
+        end
+    end
+    -- Quests Questie files under a dungeon that the Journal doesn't list: their own entry, under
+    -- Questie's name for the instance, so they're neither lost nor counted in a zone.
+    for area, ids in pairs(Rec.dungeonIndex or {}) do
+        local d = Rec.dungeons and Rec.dungeons[area]
+        local rest = {}
+        for _, questId in ipairs(ids) do
+            if not claimed[questId] then rest[#rest + 1] = questId end
+        end
+        if #rest > 0 and d and not Rec.DungeonSkipped(d.name) then
+            add(area, rest, dungeonSettings, true, entries[area] and (d.name .. ", other quests") or d.name)
+        end
     end
     table.sort(summary, function(a, b)
         if a.weight ~= b.weight then return a.weight > b.weight end
