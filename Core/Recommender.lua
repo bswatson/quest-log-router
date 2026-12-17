@@ -3075,33 +3075,36 @@ function Rec.ZoneRun(quests, level, perKill, areaId)
     local L, xp, xpMax = level, 0, me.xpMax
     local total, weighted, seconds = 0, 0, 0
     for _, q in ipairs(quests) do
-        local gained = Rec.QuestXPAt(q.questId, L)
-        seconds = seconds + Rec.QUEST_MINUTES * 60
-        if areaId then
-            local yards
-            yards, at = Rec.ZoneQuestWalk(q.questId, areaId, at)
-            seconds = seconds + yards / walkSpeed
-        end
-        local needs = src.NeedsFromDB(q.questId) or {}
-        local per = math.max(1, math.floor(src.ObjectiveUnits(q.questId) / math.max(1, #needs) + 0.5))
-        for _, need in ipairs(needs) do
-            if need.kind == "kill" and #need.mobs > 0 then
-                local mob = lowestLevelMob(need.mobs, L)
-                gained = gained + per * Rec.MobXP(mob.maxLevel, L, mob.elite)
-                seconds = seconds + per * perKill
-            elseif need.kind == "item" and #(need.drops or {}) > 0 then
-                local mob, perItem = Rec.DropSource(need, L)
-                local k = math.ceil(per * perItem)
-                if mob then gained = gained + k * Rec.MobXP(mob.maxLevel, L, mob.elite) end
-                seconds = seconds + k * perKill
+        -- A quest gone grey by the time you'd get to it isn't worth doing: left out.
+        if not (src.IsTrivialAt and src.IsTrivialAt(q.qLevel, L)) then
+            local gained = Rec.QuestXPAt(q.questId, L)
+            seconds = seconds + Rec.QUEST_MINUTES * 60
+            if areaId then
+                local yards
+                yards, at = Rec.ZoneQuestWalk(q.questId, areaId, at)
+                seconds = seconds + yards / walkSpeed
             end
-        end
-        total = total + gained
-        weighted = weighted + gained * newBonus(q.isNew)
-        xp = xp + gained
-        while xpMax and xpMax > 0 and xp >= xpMax and L < 60 do
-            xp, L = xp - xpMax, L + 1
-            xpMax = Rec.NextLevelMax(L, me)
+            local needs = src.NeedsFromDB(q.questId) or {}
+            local per = math.max(1, math.floor(src.ObjectiveUnits(q.questId) / math.max(1, #needs) + 0.5))
+            for _, need in ipairs(needs) do
+                if need.kind == "kill" and #need.mobs > 0 then
+                    local mob = lowestLevelMob(need.mobs, L)
+                    gained = gained + per * Rec.MobXP(mob.maxLevel, L, mob.elite)
+                    seconds = seconds + per * perKill
+                elseif need.kind == "item" and #(need.drops or {}) > 0 then
+                    local mob, perItem = Rec.DropSource(need, L)
+                    local k = math.ceil(per * perItem)
+                    if mob then gained = gained + k * Rec.MobXP(mob.maxLevel, L, mob.elite) end
+                    seconds = seconds + k * perKill
+                end
+            end
+            total = total + gained
+            weighted = weighted + gained * newBonus(q.isNew)
+            xp = xp + gained
+            while xpMax and xpMax > 0 and xp >= xpMax and L < 60 do
+                xp, L = xp - xpMax, L + 1
+                xpMax = Rec.NextLevelMax(L, me)
+            end
         end
     end
     return total, seconds, L, weighted
@@ -3125,8 +3128,9 @@ function Rec.BuildZoneSummaryAsync(level, settings)
         for _, questId in ipairs(ids) do
             n = n + 1
             ns.Yield()
-            if Rec.IsCandidate(questId, level, zoneSettings) then
-                local qLevel = src.QuestLevels(questId)
+            local qLevel = src.QuestLevels(questId)
+            -- Grey at the level this is for (the route's end level), not just the level you are now.
+            if Rec.IsCandidate(questId, level, zoneSettings) and not (src.IsTrivialAt and src.IsTrivialAt(qLevel, level)) then
                 count = count + 1
                 local isNew = src.IsNewContent(questId)
                 if isNew then newCount = newCount + 1 end

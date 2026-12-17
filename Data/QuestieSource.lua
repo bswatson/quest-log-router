@@ -728,6 +728,17 @@ function Source.IsTrivial(level)
     return QDB.IsTrivial and QDB.IsTrivial(level) or false
 end
 
+---Is a quest of `questLevel` grey (trivial) for a player of `playerLevel`, which can be a level you'll
+---reach later? Source.IsTrivial only answers for the level you are now. Uses the game's trivial range
+---(10 levels at 52 in Forever), else Questie's answer at your current level.
+function Source.IsTrivialAt(questLevel, playerLevel)
+    if not questLevel or questLevel <= 0 then return false end
+    local range = C_QuestLog and C_QuestLog.GetTrivialRange and C_QuestLog.GetTrivialRange()
+        or GetQuestGreenRange and GetQuestGreenRange("player")
+    if type(range) ~= "number" then return Source.IsTrivial(questLevel) end
+    return playerLevel - questLevel > range
+end
+
 ---Would the player be offered this quest once `afterQuestId` is turned in?
 ---Checks race, class and the other prerequisites, but not the one that is about to be met.
 local function eligibleAfter(questId, afterQuestId, playerLevel)

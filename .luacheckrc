@@ -51,6 +51,7 @@ read_globals = {
     "C_Item",
     "C_Map",
     "C_QuestLog",
+    "GetQuestGreenRange",
     "C_TaxiMap",
     "C_Timer",
     "C_TradeSkillUI",

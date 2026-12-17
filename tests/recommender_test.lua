@@ -365,7 +365,15 @@ do
     runCoroutine(Rec.BuildZoneIndexAsync)
     Rec.zoneSummary = nil
     check(Rec.ZoneAdvice({player = world.player, stops = {}}, settings()) == nil, "no advice before the summary exists")
+    ns.Source.IsTrivialAt = function(q, L) return L - q > 10 end
+    runCoroutine(Rec.BuildZoneSummaryAsync, 14, settings())
+    for _, z in ipairs(Rec.zoneSummary.zones) do
+        if z.areaId == ZONE_FAR then
+            check(z.minLevel == 10, "quests grey at the level it's for (not just now) are left out (" .. z.minLevel .. ")")
+        end
+    end
     runCoroutine(Rec.BuildZoneSummaryAsync, 10, settings())
+    ns.Source.IsTrivialAt = nil
     local zones = {}
     for _, z in ipairs(Rec.zoneSummary.zones) do zones[z.areaId] = z end
     check(Rec.zoneSummary.zones[1].areaId == ZONE_B, "zone with the most quests is first")
@@ -433,6 +441,11 @@ do
     local _, still = Rec.ZoneRun({{questId = 31, qLevel = 6}}, 11, 20)
     check(walked > still, "a zone's time includes walking between its quests")
     ns.Source.StarterPoints, ns.Source.FinisherPoints, ns.Source.ObjectivesFromDB = savedStart, savedFinish, savedObj
+    -- A quest that goes grey once the zone's earlier quests level you up isn't counted.
+    ns.Source.IsTrivialAt = function(q, L) return L - q > 5 end
+    xp, secs, endLevel = Rec.ZoneRun({{questId = 31, qLevel = 6}, {questId = 32, qLevel = 6}}, 11, 20)
+    check(endLevel == 12 and xp == 9000, "a quest grey by the time you'd reach it is left out (" .. xp .. ")")
+    ns.Source.IsTrivialAt = nil
     -- Ranking: a zone that levels you twice as fast wins, even with less XP in total.
     Rec.zoneSummary = {level = 11, zones = {
         {areaId = ZONE_B, count = 18, newCount = 0, minLevel = 6, maxLevel = 12, xp = 12000, seconds = 3 * 3600, weight = 12000},

@@ -9,6 +9,8 @@
   you've arrived. It now counts walking between the zone's quest givers, objectives and hand-ins,
   so a zone with one quick-looking quest no longer reads as the best XP an hour. Sorting by XP/h
   follows the number shown. The zone you're in is listed too, marked "you're here".
+- "Where next" leaves out quests that will be grey at the level it plans for (where your route
+  ends), not only ones grey now, and quests that go grey as a zone's earlier quests level you up.
 
 ## 1.2.0
 
