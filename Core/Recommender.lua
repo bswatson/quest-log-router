@@ -3130,7 +3130,7 @@ Rec.ZONE_LEVELS_ABOVE = 4
 
 local dungeonSources -- the dungeons and their quests (below, with "Dungeons at your level")
 -- Dungeon Journal and Attune names that are nothing like Questie's.
-Rec.DUNGEON_ALIASES = {["Sunken Temple"] = "The Temple of Atal'Hakkar"}
+Rec.DUNGEON_ALIASES = {["Sunken Temple"] = "The Temple of Atal'Hakkar", ["The Shapers Terrace"] = "The Shaper's Terrace"}
 
 -- A dungeon's mob XP is shared with your group: a full group of five gets a 40% bonus, split five ways.
 Rec.GROUP_XP_SHARE = 1.4 / 5
