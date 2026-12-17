@@ -6,7 +6,8 @@
   by XP an hour, total XP, level or number of quests. Each zone shows the XP it holds in all next to
   its XP an hour. The zone you're in is listed too, marked "you're here".
 - Dungeons are listed in "Where next" as their own entries, with the dungeon quests you can pick up
-  for them (wherever their givers are; a dungeon you skipped isn't listed). A dungeon counts 45 minutes
+  for them (wherever their givers are; a dungeon you skipped isn't listed). With the Dungeon Journal or
+  Attune, dungeons are split the way they're run: Lower and Upper Blackrock Spire are separate. A dungeon counts 45 minutes
   for the run (one and a half to two hours for Blackrock Depths and Spire, Stratholme, Scholomance
   and Dire Maul) plus the trips to its givers, and a group of five's share of the kill XP. A zone no
   longer counts dungeon quests picked up there.

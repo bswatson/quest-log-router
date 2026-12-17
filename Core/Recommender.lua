@@ -3128,6 +3128,8 @@ end
 -- zone listed still has XP in it.
 Rec.ZONE_LEVELS_ABOVE = 4
 
+local dungeonSources -- the dungeons and their quests (below, with "Dungeons at your level")
+
 -- A dungeon's mob XP is shared with your group: a full group of five gets a 40% bonus, split five ways.
 Rec.GROUP_XP_SHARE = 1.4 / 5
 -- One run of a dungeon: finding a group, getting everyone there, and clearing it. Its quests' own kills
@@ -3158,13 +3160,19 @@ function Rec.BuildZoneSummaryAsync(level, settings)
         allowGroup = true}, {__index = settings})
     local pace = ns.Pace and ns.Pace.Calibration and ns.Pace.Calibration()
     local perKill = pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL
-    -- Dungeon quests are listed under their dungeon, not the zone you pick them up in.
+    -- Dungeon quests are listed under their dungeon, not the zone you pick them up in. The Dungeon
+    -- Journal and Attune split dungeons the way they're run (Lower and Upper Blackrock Spire, Scarlet
+    -- Monastery's wings); Questie's own list has one entry per instance.
+    local dungeons = Rec.dungeonIndex and dungeonSources() or {}
     local inDungeon = {}
     for _, ids in pairs(Rec.dungeonIndex or {}) do
         for _, questId in ipairs(ids) do inDungeon[questId] = true end
     end
+    for _, dg in ipairs(dungeons) do
+        for _, questId in ipairs(dg.ids) do inDungeon[questId] = true end
+    end
 
-    local function add(area, ids, candidateSettings, dungeon)
+    local function add(area, ids, candidateSettings, dungeon, name)
         local count, newCount, minL, maxL = 0, 0, nil, nil
         local quests = {}
         for _, questId in ipairs(ids) do
@@ -3189,12 +3197,9 @@ function Rec.BuildZoneSummaryAsync(level, settings)
         -- happen during one run; the trips to its givers and hand-ins (mostly outside) still count.
         local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, dungeon and 0 or perKill, area,
             dungeon and Rec.GROUP_XP_SHARE or nil)
-        if dungeon then
-            local d = Rec.dungeons and Rec.dungeons[area]
-            seconds = seconds + Rec.DungeonRunMinutes(d and d.name) * 60
-        end
+        if dungeon then seconds = seconds + Rec.DungeonRunMinutes(name) * 60 end
         summary[#summary + 1] = {
-            areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
+            areaId = area, name = name, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
             xp = xp, seconds = seconds, endLevel = endLevel, dungeon = dungeon,
             -- Ranked by that XP (new content counts extra). With no XP data, by how many quests.
             weight = weighted > 0 and weighted or (count + (newBonus(true) - 1) * newCount),
@@ -3202,13 +3207,21 @@ function Rec.BuildZoneSummaryAsync(level, settings)
     end
 
     for area, ids in pairs(Rec.zoneIndex or {}) do add(area, ids, zoneSettings) end
-    for area, ids in pairs(Rec.dungeonIndex or {}) do
-        local d = Rec.dungeons and Rec.dungeons[area]
-        if not (d and Rec.DungeonSkipped(d.name)) then add(area, ids, dungeonSettings, true) end
+    -- "Lower Blackrock Spire" is in the instance Questie calls "Blackrock Spire".
+    local function areaFor(dg)
+        if dg.areaId then return dg.areaId end
+        for areaId, d in pairs(Rec.dungeons or {}) do
+            if d.name and dg.name:find(d.name, 1, true) then return areaId end
+        end
+    end
+    for _, dg in ipairs(dungeons) do
+        local area = areaFor(dg)
+        if area and not Rec.DungeonSkipped(dg.name) then add(area, dg.ids, dungeonSettings, true, dg.name) end
     end
     table.sort(summary, function(a, b)
         if a.weight ~= b.weight then return a.weight > b.weight end
-        return a.areaId < b.areaId
+        if a.areaId ~= b.areaId then return a.areaId < b.areaId end
+        return (a.name or "") < (b.name or "")
     end)
     Rec.zoneSummary = {level = level, zones = summary}
 end
@@ -3239,7 +3252,8 @@ function Rec.SortZones(zones, by)
         if first(a, b) then return true end
         if first(b, a) then return false end
         if a.rank ~= b.rank then return a.rank > b.rank end
-        return a.areaId < b.areaId
+        if a.areaId ~= b.areaId then return a.areaId < b.areaId end
+        return (a.name or "") < (b.name or "")
     end)
     return zones
 end
@@ -3297,7 +3311,7 @@ function Rec.ZoneAdvice(plan, settings)
         local fill = (levelXP > 0 and z.xp) and math.min(1, z.xp / levelXP) or 1
         zones[#zones + 1] = {
             areaId = z.areaId, mapAreaId = mapArea, dungeon = z.dungeon or false,
-            name = d and d.name or src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
+            name = z.name or (d and d.name) or src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
             minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp, seconds = z.seconds, endLevel = z.endLevel,
             travel = travel, xpPerHour = rate,
             -- Time to gain a level there: getting there, then a level's share of the zone's own time.
@@ -3336,7 +3350,7 @@ Rec.DUNGEON_LEVELS_ABOVE = 2   -- ... until this many levels above its highest q
 ---The dungeons to consider, each with its level range and quests: Attune's list when it is loaded
 ---(hand-kept ranges and quest lists, and the dungeons new in Forever), else Quest Log Router's own index,
 ---with a range taken from its quests' levels.
-local function dungeonSources()
+dungeonSources = function()
     local src = S()
     local out = {}
     -- Areas and Attune entries by dungeon name; a Dungeon Journal wing ("Scarlet Monastery: Library")

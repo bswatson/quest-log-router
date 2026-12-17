@@ -363,8 +363,6 @@ do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = quests}
     ns.Source = fakeSource(world)
     runCoroutine(Rec.BuildZoneIndexAsync)
-    check(Rec.DungeonRunMinutes("Upper Blackrock Spire") == 90 and Rec.DungeonRunMinutes("Razorfen Downs") == 45,
-        "a dungeon run is 45 minutes, longer for the big late dungeons")
     Rec.zoneSummary = nil
     check(Rec.ZoneAdvice({player = world.player, stops = {}}, settings()) == nil, "no advice before the summary exists")
     ns.Source.IsTrivialAt = function(q, L) return L - q > 10 end
@@ -522,6 +520,22 @@ do
     check(byArea[RFD] and byArea[RFD].dungeon and byArea[RFD].count == 3,
         "a dungeon is its own entry in where next, with the quests you can pick up for it")
     check(byArea[17] and byArea[17].maxLevel < 37, "its quests aren't counted again in the zone they're picked up in")
+    -- With the Dungeon Journal, dungeons are split the way they're run: Lower and Upper Blackrock Spire.
+    ns.Providers = {}
+    ns.Providers.JournalDungeons = function()
+        return {{name = "Lower Razorfen Downs", minLevel = 35, maxLevel = 40, quests = {{id = 4}, {id = 5}}},
+            {name = "Upper Razorfen Downs", minLevel = 35, maxLevel = 40, quests = {{id = 7}}}}
+    end
+    runCoroutine(Rec.BuildZoneSummaryAsync, 35, settings())
+    local byName = {}
+    for _, z in ipairs(Rec.zoneSummary.zones) do if z.name then byName[z.name] = z end end
+    check(byName["Lower Razorfen Downs"] and byName["Lower Razorfen Downs"].count == 2
+        and byName["Upper Razorfen Downs"] and byName["Upper Razorfen Downs"].count == 1
+        and byName["Lower Razorfen Downs"].areaId == RFD,
+        "the Journal's split dungeons are separate entries, in Questie's instance")
+    ns.Providers = nil
+    check(Rec.DungeonRunMinutes("Upper Blackrock Spire") == 90 and Rec.DungeonRunMinutes("Razorfen Downs") == 45,
+        "a dungeon run is 45 minutes, longer for the big late dungeons")
     Rec.zoneSummary = nil
 
     local list = Rec.DungeonAdvice(32, settings())
