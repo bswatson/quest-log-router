@@ -8,8 +8,8 @@
 - Dungeons are listed in "Where next" as their own entries, with the dungeon quests you can pick up
   for them (wherever their givers are; a dungeon you skipped isn't listed). With the Dungeon Journal or
   Attune, dungeons are split the way they're run: Lower and Upper Blackrock Spire are separate. A dungeon counts 45 minutes
-  for the run (one and a half to two hours for Blackrock Depths and Spire, Stratholme, Scholomance
-  and Dire Maul) plus the trips to its givers, and a group of five's share of the kill XP. A zone no
+  for the run (two hours for Blackrock Depths, an hour and a half for each half of Blackrock Spire
+  and Scholomance, an hour for each Dire Maul wing and Stratholme's living side) plus the trips to its givers, and a group of five's share of the kill XP. A zone no
   longer counts dungeon quests picked up there.
 - It counts every quest from green up to orange. Red quests, ones you can't pick up yet, and ones
   that will be grey at the level it plans for (where your route ends) are left out.

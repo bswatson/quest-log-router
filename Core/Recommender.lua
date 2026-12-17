@@ -3138,16 +3138,24 @@ Rec.GROUP_XP_SHARE = 1.4 / 5
 -- happen during the run, so they aren't timed again. Most take about 45 minutes; the big late ones
 -- take one to two hours.
 Rec.DUNGEON_RUN_MINUTES = 45
+-- Checked in order, by words in the dungeon's name (Dungeon Journal and Attune name each wing).
 Rec.LONG_DUNGEON_MINUTES = {
-    ["Blackrock Depths"] = 120, ["Blackrock Spire"] = 90, ["Stratholme"] = 90, ["Scholomance"] = 90,
-    ["Dire Maul"] = 90,
+    {{"Blackrock Depths"}, 120},
+    {{"Blackrock Spire"}, 90},       -- Lower and Upper, each
+    {{"Scholomance"}, 90},
+    {{"Stratholme", "Undead"}, 45},
+    {{"Stratholme"}, 60},             -- Living side
+    {{"Dire Maul"}, 60},              -- each wing
 }
 
----Minutes for one run of the dungeon called `name` (matched loosely: "Upper Blackrock Spire" counts as
----Blackrock Spire).
+---Minutes for one run of the dungeon called `name`.
 function Rec.DungeonRunMinutes(name)
-    for key, minutes in pairs(Rec.LONG_DUNGEON_MINUTES) do
-        if name and name:find(key, 1, true) then return minutes end
+    for _, rule in ipairs(Rec.LONG_DUNGEON_MINUTES) do
+        local all = name ~= nil
+        for _, word in ipairs(rule[1]) do
+            if not (name and name:find(word, 1, true)) then all = false break end
+        end
+        if all then return rule[2] end
     end
     return Rec.DUNGEON_RUN_MINUTES
 end
