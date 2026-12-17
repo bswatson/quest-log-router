@@ -6,7 +6,9 @@
   by XP an hour, level or number of quests. It counts every quest from green up to orange; red
   quests and ones you can't pick up yet are left out of a zone's XP an hour.
 - A zone's XP an hour no longer counts the trip there: zones are compared on what they give once
-  you've arrived. The zone you're in is listed too, marked "you're here".
+  you've arrived. It now counts walking between the zone's quest givers, objectives and hand-ins,
+  so a zone with one quick-looking quest no longer reads as the best XP an hour. Sorting by XP/h
+  follows the number shown. The zone you're in is listed too, marked "you're here".
 
 ## 1.2.0
 

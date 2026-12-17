@@ -422,6 +422,17 @@ do
     local xp, secs, endLevel = Rec.ZoneRun({{questId = 31, qLevel = 6}, {questId = 32, qLevel = 6}}, 11, 20)
     check(endLevel == 12 and xp == 9000 + 800 and secs > 0,
         "quests you've outlevelled by the time you reach them count for less (" .. xp .. ")")
+    -- Walking inside the zone counts: giver, then the work, then the hand-in, 700 yards in all.
+    local savedStart, savedFinish, savedObj = ns.Source.StarterPoints, ns.Source.FinisherPoints, ns.Source.ObjectivesFromDB
+    ns.Source.StarterPoints = function() return {P(0, 0, ZONE_B)} end
+    ns.Source.ObjectivesFromDB = function() return {{points = {P(300, 0, ZONE_B), P(310, 0, ZONE_B), P(5000, 0, ZONE_FAR)}}} end
+    ns.Source.FinisherPoints = function() return {P(0, 400, ZONE_B)} end
+    local yards = Rec.ZoneQuestWalk(31, ZONE_B, nil)
+    check(math.abs(yards - (305 + math.sqrt(305 ^ 2 + 400 ^ 2))) < 1, "a quest's walk: giver, work, hand-in (" .. yards .. ")")
+    local _, walked = Rec.ZoneRun({{questId = 31, qLevel = 6}}, 11, 20, ZONE_B)
+    local _, still = Rec.ZoneRun({{questId = 31, qLevel = 6}}, 11, 20)
+    check(walked > still, "a zone's time includes walking between its quests")
+    ns.Source.StarterPoints, ns.Source.FinisherPoints, ns.Source.ObjectivesFromDB = savedStart, savedFinish, savedObj
     -- Ranking: a zone that levels you twice as fast wins, even with less XP in total.
     Rec.zoneSummary = {level = 11, zones = {
         {areaId = ZONE_B, count = 18, newCount = 0, minLevel = 6, maxLevel = 12, xp = 12000, seconds = 3 * 3600, weight = 12000},
@@ -430,6 +441,9 @@ do
     local advice = Rec.ZoneAdvice({player = P(0, 0), stops = {}}, settings())
     check(advice.zones[1].areaId == ZONE_FAR and advice.zones[1].xpPerHour > advice.zones[2].xpPerHour,
         "where next ranks by XP per hour, not total XP")
+    advice.zones[1].rank, advice.zones[2].rank = 1, 2
+    Rec.SortZones(advice.zones, "xph")
+    check(advice.zones[1].areaId == ZONE_FAR, "the XP/h sort follows the XP an hour shown")
     check(advice.zones[1].xpPerHour == 10000,
         "XP per hour leaves out getting there (" .. tostring(advice.zones[1].xpPerHour) .. ")")
     Rec.zoneIndex = nil

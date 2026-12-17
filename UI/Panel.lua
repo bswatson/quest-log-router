@@ -1005,7 +1005,7 @@ local function renderZones(plan)
                         string.format("Doing them, lowest first: about %s XP (hand-ins and kills) in about %s%s",
                             thousands(zone.xp or 0), duration(zone.seconds), (zone.endLevel and z.level and zone.endLevel > z.level)
                             and (", reaching level " .. zone.endLevel) or ""),
-                        "XP an hour once you're there: getting there isn't counted.",
+                        "XP an hour once you're there: walking between its quests counts, getting there doesn't.",
                         "Quests you've outlevelled by the time you get to them count for less.",
                         "Click to open its map."},
                     onClick = function() openMap(areaId) end})

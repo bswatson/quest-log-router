@@ -3023,8 +3023,50 @@ Rec.zoneSummary = nil
 ---for included, and roughly how long it takes.
 ---@param quests table[] {questId, qLevel, isNew}
 ---@return number xp, number seconds, integer endLevel, number weighted (new content counted extra)
-function Rec.ZoneRun(quests, level, perKill)
+-- Walking inside a zone: from where you are to a quest's giver, out to where its work is, and back to
+-- whoever takes it. Points elsewhere (another zone's hand-in, another continent) aren't walked here.
+local ZONE_WORK_RADIUS = 150 -- yards: spawns this close together are one place to do the work
+
+local function nearestIn(points, from, areaId)
+    local best, bestD
+    for _, p in ipairs(points or {}) do
+        if p.areaId == areaId and (not from or p.inst == from.inst) then
+            local d = from and Geo.Straight(from, p) or 0
+            if not bestD or d < bestD then best, bestD = p, d end
+        end
+    end
+    return best, bestD or 0
+end
+
+---Yards walked for one quest in `areaId`, starting at `from`; returns the yards and where you end up.
+function Rec.ZoneQuestWalk(questId, areaId, from)
     local src = S()
+    local yards, at = 0, from
+    local function go(points)
+        local p, d = nearestIn(points, at, areaId)
+        if p then yards, at = yards + d, p end
+    end
+    go(src.StarterPoints(questId))
+    for _, o in ipairs(src.ObjectivesFromDB and src.ObjectivesFromDB(questId) or {}) do
+        local inZone = {}
+        for _, p in ipairs(o.points or {}) do
+            if p.areaId == areaId then inZone[#inZone + 1] = p end
+        end
+        if #inZone > 0 then
+            local clusters = Geo.Cluster(inZone, ZONE_WORK_RADIUS)
+            local spots = {}
+            for _, c in ipairs(clusters) do spots[#spots + 1] = {x = c.x, y = c.y, inst = c.inst, areaId = areaId} end
+            go(spots)
+        end
+    end
+    go(src.FinisherPoints(questId))
+    return yards, at
+end
+
+function Rec.ZoneRun(quests, level, perKill, areaId)
+    local src = S()
+    local at -- where you are: nowhere yet (getting to the zone isn't counted)
+    local walkSpeed = math.max(1, Geo.groundSpeed or 7) / Rec.TravelFactor()
     table.sort(quests, function(x, y)
         if x.qLevel ~= y.qLevel then return x.qLevel < y.qLevel end
         return x.questId < y.questId
@@ -3035,6 +3077,11 @@ function Rec.ZoneRun(quests, level, perKill)
     for _, q in ipairs(quests) do
         local gained = Rec.QuestXPAt(q.questId, L)
         seconds = seconds + Rec.QUEST_MINUTES * 60
+        if areaId then
+            local yards
+            yards, at = Rec.ZoneQuestWalk(q.questId, areaId, at)
+            seconds = seconds + yards / walkSpeed
+        end
         local needs = src.NeedsFromDB(q.questId) or {}
         local per = math.max(1, math.floor(src.ObjectiveUnits(q.questId) / math.max(1, #needs) + 0.5))
         for _, need in ipairs(needs) do
@@ -3091,7 +3138,7 @@ function Rec.BuildZoneSummaryAsync(level, settings)
         if count > 0 then
             -- What doing them would really give: hand-ins and kills, each at the level you'll be by
             -- then (earlier quests level you up, so later ones pay less).
-            local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, perKill)
+            local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, perKill, area)
             summary[#summary + 1] = {
                 areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
                 xp = xp, seconds = seconds, endLevel = endLevel,
@@ -3115,9 +3162,8 @@ Rec.OTHER_CONTINENT_SECONDS = 6 * 60
 Rec.ZONE_SORTS = {"xph", "level", "quests"}
 
 local zoneOrder = {
-    -- XP an hour, with new content counted extra and a zone too thin to carry you a whole level counted
-    -- in proportion, so one quick quest can't top the list.
-    xph = function(a, b) return a.rank > b.rank end,
+    -- XP an hour, as shown; zones with no XP figure go last.
+    xph = function(a, b) return (a.xpPerHour or -1) > (b.xpPerHour or -1) end,
     level = function(a, b)
         if a.minLevel ~= b.minLevel then return (a.minLevel or 0) < (b.minLevel or 0) end
         return (a.maxLevel or 0) < (b.maxLevel or 0)
