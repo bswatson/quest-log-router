@@ -160,20 +160,22 @@ end
 
 local current -- {uid = TomTom's handle, key = what it points at}
 
-local function hasTomTom()
-    return type(TomTom) == "table" and type(TomTom.AddWaypoint) == "function"
-end
+-- The real TomTom only: Shortest Path Forever's stand-in for it would turn this waypoint into a one-stop
+-- journey that replaces the whole route Quest Log Router handed it.
+local function tomtom() return ns.Providers.TomTom() end
 
 function Waypoint.Clear()
-    if current and hasTomTom() and type(TomTom.RemoveWaypoint) == "function" then
-        pcall(TomTom.RemoveWaypoint, TomTom, current.uid)
+    local tt = tomtom()
+    if current and tt and type(tt.RemoveWaypoint) == "function" then
+        pcall(tt.RemoveWaypoint, tt, current.uid)
     end
     current = nil
 end
 
 ---Points TomTom at the plan's first stop. Does nothing when the stop hasn't changed.
 function Waypoint.UpdateTomTom(plan)
-    if not hasTomTom() then return end
+    local tt = tomtom()
+    if not tt then current = nil; return end
     if not ns.settings.tomtom or not plan or plan.error then return Waypoint.Clear() end
     local stop = plan.stops and plan.stops[1]
     if stop and stop.steps and stop.steps[1] and stop.steps[1].task.kind == "hearth" then return Waypoint.Clear() end
@@ -189,7 +191,7 @@ function Waypoint.UpdateTomTom(plan)
     local key = string.format("%d:%.3f:%.3f:%s", map, x, y, title)
     if current and current.key == key then return end
     Waypoint.Clear()
-    local ok, uid = pcall(TomTom.AddWaypoint, TomTom, map, x, y,
+    local ok, uid = pcall(tt.AddWaypoint, tt, map, x, y,
         {title = title, from = "Quest Log Router", persistent = false, minimap = true, world = true, crazy = true})
     if ok and uid then current = {uid = uid, key = key} end
 end

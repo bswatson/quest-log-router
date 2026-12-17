@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Dungeons you've cleared are now recognised: Quest Log Router reads the final-boss kills the Dungeon
+  Journal records for your character, so the Dungeons tab marks them "cleared" and the dungeon pick
+  passes over a cleared dungeon with no quests left for you. Before, it asked the Dungeon Journal for a
+  function it doesn't have, so nothing ever counted as cleared.
+- Without TomTom installed, the "TomTom arrow" setting no longer cuts your Shortest Path Forever route
+  down to one stop. Shortest Path Forever stands in for TomTom when it isn't installed, and the waypoint
+  Quest Log Router set there replaced the whole route. Only the real TomTom gets a waypoint now.
+- Complete quests whose hand-in is a short walk away (up to 400 yd) are now handed in before the route
+  leaves, with any follow-up from the same NPC. Standing in Thunder Bluff with Un'Goro Soil done, the
+  route flew to Feralas first and only came back for it 36 stops later, because the total distance came
+  out about even either way.
+- `/qlr debug` names the zone the plan starts from and how far that is from you.
 - Reads Questie's quest database the new way QuestieDB 1.1.12 asks addons to (by name, instead of
   through a shared global that is going away), so a later QuestieDB won't tell you to update
   Quest Log Router. Older Questie versions keep working.

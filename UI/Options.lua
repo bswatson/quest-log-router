@@ -236,7 +236,7 @@ local function build()
             .. "to hand in to, or the mobs to kill, whichever is nearby.")
     check("tomtom", "Keep a TomTom arrow on your next stop",
         "Needs TomTom. Shortest Path Forever guidance (click a stop) works without it.",
-        function() return type(TomTom) == "table" end)
+        function() return ns.Providers.TomTom() ~= nil end)
 
     header("Skipped quests")
     local skipNote = note("")
@@ -274,7 +274,7 @@ local function build()
     for i = 1, 8 do status[i] = note("") end
     controls[#controls + 1] = {refresh = function()
         local list = ns.Providers.Status()
-        list[#list + 1] = {"TomTom", type(TomTom) == "table", "an arrow to your next stop"}
+        list[#list + 1] = {"TomTom", ns.Providers.TomTom() ~= nil, "an arrow to your next stop"}
         for i, line in ipairs(status) do
             local s = list[i]
             if s then

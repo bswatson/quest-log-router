@@ -14,6 +14,11 @@ local function yd(v) return v and string.format("%.0f", v) or "-" end
 local function place(loc)
     if not loc then return "?" end
     local Source = ns.Source
+    -- A point without its zone (where the plan starts, for one): look the zone up.
+    if not loc.areaId and Source.AreaAt then
+        local areaId = Source.AreaAt(loc)
+        if areaId then loc = {x = loc.x, y = loc.y, inst = loc.inst, areaId = areaId} end
+    end
     local x, y = Source.ToZone(loc)
     local zone = loc.areaId and Source.ZoneName(loc.areaId) or ("inst " .. tostring(loc.inst))
     if x then return string.format("%s (%.1f, %.1f)", tostring(zone), x, y) end
@@ -76,7 +81,12 @@ function Debug.Text(plan, compact)
     if plan.error then add("Plan error: " .. plan.error) end
     local here = Source.PlayerPosition()
     if here then here.areaId = Source.CurrentAreaId() end
-    add(string.format("Level %s. You: %s. Planned from: %s.", tostring(plan.level), place(here), place(plan.player)))
+    local apart = ""
+    if here and plan.player then
+        apart = here.inst == plan.player.inst
+            and string.format(" (%.0f yd from you)", ns.Geo.Straight(here, plan.player)) or " (another continent)"
+    end
+    add(string.format("Level %s. You: %s. Planned from: %s%s.", tostring(plan.level), place(here), place(plan.player), apart))
     local trip = ns.Transit and ns.Transit.Trip()
     if trip then add("On a " .. trip.kind .. " to " .. tostring(trip.name)) end
     local death = plan.death

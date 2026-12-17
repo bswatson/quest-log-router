@@ -991,7 +991,7 @@ SlashCmdList.QUESTLOGROUTER = function(msg)
         ns.Target.Update(ns.state.plan)
     elseif cmd == "arrow" or cmd == "tomtom" then
         s.tomtom = not s.tomtom
-        if not (TomTom and TomTom.AddWaypoint) then
+        if not ns.Providers.TomTom() then
             print("Quest Log Router: TomTom isn't installed, so there's no waypoint to set.")
         else
             print("TomTom waypoint on your next stop: " .. onOff(s.tomtom))

@@ -488,6 +488,79 @@ local function hereFirst(start, route, present)
     return route
 end
 
+-- A quest that's complete, whose hand-in is a short walk from you, is handed in before the route leaves:
+-- standing in Thunder Bluff with Un'Goro Soil done, the shortest route flew to Feralas first and came
+-- back for it 36 stops later, because the yards came out about even either way. Handing in now costs a
+-- short walk, and the XP (and the follow-ups it opens) come at once instead of hours later.
+Planner.NEAR_READY = 400 -- yards from you
+
+-- Where a ready hand-in can be done within NEAR_READY of you, or nil.
+local function nearSpot(start, step)
+    local best, bestD
+    if step.loc.inst == start.inst then
+        local d = Geo.Straight(start, step.loc)
+        if d <= Planner.NEAR_READY then best, bestD = step.loc, d end
+    end
+    for _, c in ipairs(step.task.candidates or {}) do
+        if c.inst == start.inst then
+            local d = Geo.Straight(start, c)
+            if d <= Planner.NEAR_READY and (not bestD or d < bestD) then best, bestD = c, d end
+        end
+    end
+    return best
+end
+
+-- Moves the complete hand-ins near you to the front, nearest first from where you are, each with the
+-- steps that must come straight after it (the follow-up you pick up from the same NPC). Returns the
+-- route and how many steps now lead it that way (0 when none).
+local function readyFirst(start, route, present)
+    local blocks = {}
+    for i, step in ipairs(route) do
+        local t = step.task
+        if t.kind == "turnin" and t.ready and not (t.follows and present[t.follows]) and not t.unlockedAt then
+            local spot = nearSpot(start, step)
+            if spot then blocks[#blocks + 1] = {id = t.id, spot = spot} end
+        end
+    end
+    if #blocks == 0 then return route, 0 end
+    local lead, cur = 0, start
+    while #blocks > 0 do
+        -- The nearest from where the last hand-in left you.
+        local pick, pickD
+        for k, b in ipairs(blocks) do
+            local d = Geo.Straight(cur, b.spot)
+            if not pickD or d < pickD then pick, pickD = k, d end
+        end
+        local b = table.remove(blocks, pick)
+        local at
+        for i = lead + 1, #route do if route[i].task.id == b.id then at = i break end end
+        if at then
+            local last = at
+            while Planner.Joined(route, last + 1) do last = last + 1 end
+            local candidate = {}
+            for j = 1, lead do candidate[#candidate + 1] = route[j] end
+            local step = route[at]
+            if step.loc ~= b.spot then
+                local moved = {}
+                for k, v in pairs(step) do moved[k] = v end
+                moved.loc = b.spot
+                step = moved
+            end
+            candidate[#candidate + 1] = step
+            for j = at + 1, last do candidate[#candidate + 1] = route[j] end
+            for j = lead + 1, #route do
+                if j < at or j > last then candidate[#candidate + 1] = route[j] end
+            end
+            if isValid(candidate, present) then
+                route = candidate
+                lead = lead + (last - at + 1)
+                cur = b.spot
+            end
+        end
+    end
+    return route, lead
+end
+
 ---hereFirst on a finished route: the steps added or moved after planning (XP order, farming, quests
 ---you level into) can leave a pickup, hand-in or objective where you stand further down. Returns the route and
 ---whether anything moved.
@@ -496,7 +569,7 @@ function Planner.HereFirst(start, route)
     for _, step in ipairs(route) do present[step.task.id] = true end
     local before = {}
     for i, step in ipairs(route) do before[i] = step end
-    local after = hereFirst(start, route, present)
+    local after = hereFirst(start, (readyFirst(start, route, present)), present)
     for i, step in ipairs(after) do if before[i] ~= step then return after, true end end
     return after, false
 end
@@ -641,14 +714,15 @@ function Planner.Plan(start, tasks, keep, seed)
     table.sort(usable, function(a, b) return a.id < b.id end)
 
     dist = memoDistance()
-    local function improve(route, passes)
+    local function improve(route, passes, from, pres)
+        from, pres = from or start, pres or present
         for _ = 1, passes or 25 do
             ns.Yield()
-            local a = reselectCandidates(start, route)
-            local b = relocate(start, route, present)
-            local c = reverse(start, route, present)
+            local a = reselectCandidates(from, route)
+            local b = relocate(from, route, pres)
+            local c = reverse(from, route, pres)
             -- The costlier move, once the others have nothing left to try.
-            if not a and not b and not c and not carry(start, route, present) then break end
+            if not a and not b and not c and not carry(from, route, pres) then break end
         end
         return route
     end
@@ -683,6 +757,19 @@ function Planner.Plan(start, tasks, keep, seed)
         if winner then route = improve(route) end
     end
     route = keepFirst(start, route, present, keep)
+    -- Complete hand-ins a short walk away first; the rest is improved again from where they leave you
+    -- (a follow-up handed in nearby can now come next too).
+    local lead
+    route, lead = readyFirst(start, route, present)
+    if lead > 0 and lead < #route then
+        local rest, restPresent = {}, {}
+        for i = lead + 1, #route do
+            rest[#rest + 1] = route[i]
+            restPresent[route[i].task.id] = true
+        end
+        rest = improve(rest, nil, route[lead].loc, restPresent)
+        for i = 1, #rest do route[lead + i] = rest[i] end
+    end
     dist, distRows = Geo.Distance, nil
     route = hereFirst(start, route, present)
 
