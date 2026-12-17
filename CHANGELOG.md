@@ -14,6 +14,9 @@
   route flew to Feralas first and only came back for it 36 stops later, because the total distance came
   out about even either way.
 - `/qlr debug` names the zone the plan starts from and how far that is from you.
+- Reads Questie's quest database the new way QuestieDB 1.1.12 asks addons to (by name, instead of
+  through a shared global that is going away), so a later QuestieDB won't tell you to update
+  Quest Log Router. Older Questie versions keep working.
 
 ## 1.2.0
 

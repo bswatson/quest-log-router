@@ -1,7 +1,8 @@
 -- Quest Log Router: every read of Questie / QuestieDB goes through this file, so if either addon changes its
 -- internals, this is the only place that needs fixing.
 --
--- Static data (quests, NPCs, objects, items, spawns) comes from QuestieDB's public API (LibQuestieDB).
+-- Static data (quests, NPCs, objects, items, spawns) comes from QuestieDB's public API (LibQuestieDB),
+-- asked for by name with GetLibQuestieDB (see questieDB below).
 -- Player state (quest log progress, completed quests, eligibility checks, zone and map helpers) comes
 -- from Questie's own modules, because Questie already tracks it and keeps it correct.
 local _, ns = ...
@@ -17,15 +18,36 @@ local QuestXP     -- optional: quest XP rewards
 local MAX_NPC_SOURCES = 12   -- an item can drop from dozens of mobs; the first dozen is enough to find camps
 local MAX_POINTS = 200        -- cap per objective: enough to find the camps, and cheap to convert and cluster
 
+-- QuestieDB 1.1.12 (contract 6) hands its library to each addon that asks for it by name with
+-- GetLibQuestieDB; the LibQuestieDB global is going away, and QuestieDB will tell players to update
+-- addons that still read it. An older QuestieDB has only the global.
+local QUESTIEDB_CONTRACT = 6
+local library
+
+local function questieDB()
+    if library then return library end
+    if type(GetLibQuestieDB) == "function" then
+        -- Notices about names going away go to the error log, not chat; QuestieDB still prints a
+        -- refused contract itself.
+        local ok, lib = pcall(GetLibQuestieDB, QUESTIEDB_CONTRACT, "QuestLogRouter", function(message)
+            if ns.LogError then ns.LogError("QuestieDB", message) end
+        end)
+        library = ok and type(lib) == "table" and lib or nil
+    elseif type(LibQuestieDB) == "table" then
+        library = LibQuestieDB
+    end
+    return library
+end
+
 function Source.IsReady()
     return type(Questie) == "table" and type(Questie.API) == "table" and Questie.API.isReady == true
-        and type(LibQuestieDB) == "table" and type(QuestieLoader) == "table"
+        and type(QuestieLoader) == "table" and questieDB() ~= nil
 end
 
 ---@return boolean ok, string? problem
 function Source.Init()
     if not Source.IsReady() then return false, "Questie is not loaded yet" end
-    DB = LibQuestieDB
+    DB = questieDB()
     local ok, err = pcall(function()
         QDB = QuestieLoader:ImportModule("QuestieDB")
         ZoneDB = QuestieLoader:ImportModule("ZoneDB")
