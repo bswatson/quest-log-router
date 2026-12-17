@@ -457,8 +457,13 @@ do
     advice.zones[1].rank, advice.zones[2].rank = 1, 2
     Rec.SortZones(advice.zones, "xph")
     check(advice.zones[1].areaId == ZONE_FAR, "the XP/h sort follows the XP an hour shown")
-    check(advice.zones[1].xpPerHour == 10000,
-        "XP per hour leaves out getting there (" .. tostring(advice.zones[1].xpPerHour) .. ")")
+    for _, z in ipairs(advice.zones) do
+        if z.areaId == ZONE_FAR then check(z.travel == Rec.OTHER_CONTINENT_SECONDS, "a sea crossing is a flat time") end
+    end
+    check(advice.zones[1].travel > 0 and advice.zones[1].xpPerHour < 10000,
+        "XP per hour counts getting there (" .. tostring(advice.zones[1].xpPerHour) .. ")")
+    Rec.SortZones(advice.zones, "xp")
+    check(advice.zones[1].areaId == ZONE_B, "sorted by total XP, most first")
     Rec.zoneIndex = nil
 end
 

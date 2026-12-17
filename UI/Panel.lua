@@ -964,8 +964,8 @@ local function renderLog(plan)
 
 end
 
--- Where next: every zone with quests left for you, sorted by XP an hour, level or number of quests.
-local ZONE_SORT_LABELS = {xph = "XP/h", level = "Level", quests = "Quests"}
+-- Where next: every zone with quests left for you, sorted by XP an hour, total XP, level or number of quests.
+local ZONE_SORT_LABELS = {xph = "XP/h", xp = "Total XP", level = "Level", quests = "Quests"}
 
 local function renderZones(plan)
     gap(4)
@@ -999,13 +999,15 @@ local function renderZones(plan)
                     text = c("white", zone.name) .. "\n" .. c("grey", string.format("%d quests, level %s", zone.count, range)
                         .. (zone.levelIn and (" · a level in " .. duration(zone.levelIn)) or ""))
                         .. (#extra > 0 and ("\n" .. table.concat(extra, ", ")) or ""),
-                    right = zone.xpPerHour and c("green", thousands(zone.xpPerHour) .. " XP/h") or nil,
+                    right = zone.xpPerHour and (c("green", thousands(zone.xpPerHour) .. " XP/h") .. "\n"
+                        .. c("grey", thousands(zone.xp or 0) .. " XP")) or nil,
                     tooltip = {zone.name, zone.count .. " quests you can pick up" .. (z.level and (" at level " .. z.level) or ""),
                         "Quest levels " .. range .. " (up to orange; red ones are too hard to start and aren't counted)",
                         string.format("Doing them, lowest first: about %s XP (hand-ins and kills) in about %s%s",
                             thousands(zone.xp or 0), duration(zone.seconds), (zone.endLevel and z.level and zone.endLevel > z.level)
                             and (", reaching level " .. zone.endLevel) or ""),
-                        "XP an hour once you're there: walking between its quests counts, getting there doesn't.",
+                        string.format("Getting there: about %s. XP an hour counts it, and the walking between the zone's quests.",
+                            duration(zone.travel or 0)),
                         "Quests you've outlevelled by the time you get to them count for less.",
                         "Click to open its map."},
                     onClick = function() openMap(areaId) end})

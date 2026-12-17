@@ -3162,8 +3162,8 @@ end
 -- average), a couple of minutes' ride, and getting to and from the docks.
 Rec.OTHER_CONTINENT_SECONDS = 6 * 60
 
--- How "Where next" can be sorted: by XP an hour (the default), by level, or by how many quests.
-Rec.ZONE_SORTS = {"xph", "level", "quests"}
+-- How "Where next" can be sorted: by XP an hour (the default), total XP, level, or how many quests.
+Rec.ZONE_SORTS = {"xph", "xp", "level", "quests"}
 
 local zoneOrder = {
     -- XP an hour, as shown; zones with no XP figure go last.
@@ -3173,9 +3173,10 @@ local zoneOrder = {
         return (a.maxLevel or 0) < (b.maxLevel or 0)
     end,
     quests = function(a, b) return a.count > b.count end,
+    xp = function(a, b) return (a.xp or 0) > (b.xp or 0) end,
 }
 
----Sorts "Where next" zones in place by `by` ("xph", "level" or "quests"; anything else is "xph").
+---Sorts "Where next" zones in place by `by` ("xph", "xp", "level" or "quests"; anything else is "xph").
 ---Ties go by XP an hour, then by zone.
 function Rec.SortZones(zones, by)
     local first = zoneOrder[by] or zoneOrder.xph
@@ -3188,8 +3189,23 @@ function Rec.SortZones(zones, by)
     return zones
 end
 
+local zoneTravel = {} -- areaId -> {seconds, at}: asked at most once a minute per zone
+---Seconds from where you are to the middle of a zone, from Shortest Path Forever, or nil.
+function Rec.ZoneTravelSeconds(areaId)
+    local P = ns.Providers
+    if not (P and P.HasTravel and P.HasTravel()) then return nil end
+    local now = GetTime and GetTime() or 0
+    local cached = zoneTravel[areaId]
+    if cached and now - cached.at < 60 then return cached.seconds end
+    local src = S()
+    local uiMap = src.UiMapFor and src.UiMapFor(areaId)
+    local seconds = uiMap and P.TravelSeconds(uiMap, 0.5, 0.5) or nil
+    zoneTravel[areaId] = {seconds = seconds, at = now}
+    return seconds
+end
+
 ---Every zone with quests you could pick up at the level the route ends at, with XP an hour from doing
----them. Getting there isn't counted: the zones are compared on what they give once you're there.
+---them, getting there from where this route ends included, and the XP the zone holds in all.
 ---@return table {level, current = {areaId, name, count}, zones = {entries}, moveOn = boolean}
 function Rec.ZoneAdvice(plan, settings)
     local sum = Rec.zoneSummary
@@ -3202,19 +3218,31 @@ function Rec.ZoneAdvice(plan, settings)
         if stop.loc.areaId then onRoute[stop.loc.areaId] = true end
     end
     local levelXP = Rec.XP_TO_LEVEL[sum.level] or 0
+    local last = plan.stops[#plan.stops]
+    local from = last and last.loc or plan.player
     local zones = {}
     for _, z in ipairs(sum.zones) do
         if z.areaId == current then currentEntry = z end
         local centre = src.ToWorld(z.areaId, 50, 50)
-        local rate = (z.xp and z.xp > 0 and (z.seconds or 0) > 0) and z.xp / z.seconds * 3600 or nil
+        local otherContinent = centre and centre.inst ~= plan.player.inst or false
+        -- Getting there: Shortest Path Forever knows the real way (flights, boats and zeppelins on their
+        -- timetables); without it, a flat time for a sea crossing or a run to the zone's middle.
+        local travel = 0
+        if z.areaId ~= current then
+            travel = Rec.ZoneTravelSeconds(z.areaId)
+                or (otherContinent and Rec.OTHER_CONTINENT_SECONDS)
+                or (centre and Geo.Distance(from, centre) / Geo.groundSpeed) or 0
+        end
+        local seconds = (z.seconds or 0) + travel
+        local rate = (z.xp and z.xp > 0 and seconds > 0) and z.xp / seconds * 3600 or nil
         local fill = (levelXP > 0 and z.xp) and math.min(1, z.xp / levelXP) or 1
         zones[#zones + 1] = {
             areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
             minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp, seconds = z.seconds, endLevel = z.endLevel,
-            xpPerHour = rate,
-            -- Time to gain a level there, once you've arrived.
-            levelIn = (rate and levelXP > 0 and z.xp >= levelXP) and (levelXP / rate * 3600) or nil,
-            otherContinent = centre and centre.inst ~= plan.player.inst or false,
+            travel = travel, xpPerHour = rate,
+            -- Time to gain a level there, getting there included.
+            levelIn = (rate and levelXP > 0 and z.xp >= levelXP) and (levelXP / rate * 3600 + travel) or nil,
+            otherContinent = otherContinent,
             here = z.areaId == current,
             onRoute = onRoute[z.areaId] or false,
             rank = rate and (rate * fill * (z.weight / math.max(1, z.xp))) or z.weight,

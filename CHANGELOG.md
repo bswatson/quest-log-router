@@ -3,14 +3,12 @@
 ## Unreleased
 
 - "Where next" lists every zone with quests left for you, not just the top three, and can be sorted
-  by XP an hour, level or number of quests. It counts every quest from green up to orange; red
-  quests and ones you can't pick up yet are left out of a zone's XP an hour.
-- A zone's XP an hour no longer counts the trip there: zones are compared on what they give once
-  you've arrived. It now counts walking between the zone's quest givers, objectives and hand-ins,
-  so a zone with one quick-looking quest no longer reads as the best XP an hour. Sorting by XP/h
-  follows the number shown. The zone you're in is listed too, marked "you're here".
-- "Where next" leaves out quests that will be grey at the level it plans for (where your route
-  ends), not only ones grey now, and quests that go grey as a zone's earlier quests level you up.
+  by XP an hour, total XP, level or number of quests. Each zone shows the XP it holds in all next to
+  its XP an hour. The zone you're in is listed too, marked "you're here".
+- It counts every quest from green up to orange. Red quests, ones you can't pick up yet, and ones
+  that will be grey at the level it plans for (where your route ends) are left out.
+- A zone's XP an hour now counts walking between its quest givers, objectives and hand-ins, as well
+  as getting there, and sorting by XP/h follows the number shown.
 
 ## 1.2.0
 
