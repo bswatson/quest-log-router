@@ -3132,7 +3132,7 @@ Rec.ZONE_LEVELS_ABOVE = 4
 Rec.GROUP_XP_SHARE = 1.4 / 5
 -- One run of a dungeon: finding a group, getting everyone there, and clearing it. Its quests' own kills
 -- happen during the run, so they aren't timed again. Most take about 45 minutes; the big late ones
--- take one to two hours (Brian's runs, Dec 2026).
+-- take one to two hours.
 Rec.DUNGEON_RUN_MINUTES = 45
 Rec.LONG_DUNGEON_MINUTES = {
     ["Blackrock Depths"] = 120, ["Blackrock Spire"] = 90, ["Stratholme"] = 90, ["Scholomance"] = 90,
