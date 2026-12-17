@@ -234,10 +234,16 @@ function Providers.JournalDungeons()
 end
 
 ---Have you cleared a dungeon (the Dungeon Journal saw its last boss die)? false when it can't tell.
+---The Dungeon Journal has no function for this: it records each final boss this character kills in its
+---per-character saved variables (ForeverDungeonJournalCharacterDB.rpgKills, by dungeon name, in either
+---journal mode), and its RPG Mode reads the same table to unlock a dungeon's page.
 function Providers.DungeonCleared(name)
-    local NS = journalNS()
-    if not NS or type(NS.LastBossKilled) ~= "function" or not name then return false end
-    local ok, done = pcall(NS.LastBossKilled, name)
+    if not name or not journalNS() then return false end
+    local ok, done = pcall(function()
+        local db = _G.ForeverDungeonJournalCharacterDB
+        local kills = type(db) == "table" and db.rpgKills
+        return type(kills) == "table" and kills[name] == true
+    end)
     return ok and done == true
 end
 
@@ -256,6 +262,29 @@ function Providers.OpenJournal(dungeonName, questId)
         if NS.OpenQuestPage then NS.OpenQuestPage(dungeonName, questId) end
     end)
     return ok
+end
+
+---------------------------------------------------------------------------------------------------
+-- TomTom
+---------------------------------------------------------------------------------------------------
+-- Shortest Path Forever (and Polestar) put a stand-in in the TomTom global when TomTom isn't installed, so
+-- guides that only know TomTom still get directions. A waypoint set there starts a one-stop journey that
+-- replaces the route Quest Log Router handed Shortest Path Forever. So the global alone isn't enough: the
+-- TomTom addon itself has to be loaded.
+
+local function addonLoaded(addon)
+    local fn = (type(C_AddOns) == "table" and C_AddOns.IsAddOnLoaded) or _G.IsAddOnLoaded
+    if type(fn) ~= "function" then return nil end -- can't tell
+    local ok, loaded = pcall(fn, addon)
+    return ok and loaded and true or false
+end
+
+---The real TomTom, or nil when it isn't installed (a stand-in in its global doesn't count).
+function Providers.TomTom()
+    local tomtom = _G.TomTom
+    if type(tomtom) ~= "table" or type(tomtom.AddWaypoint) ~= "function" then return nil end
+    if addonLoaded("TomTom") == false then return nil end
+    return tomtom
 end
 
 ---------------------------------------------------------------------------------------------------

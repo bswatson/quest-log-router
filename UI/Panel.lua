@@ -379,11 +379,12 @@ local function guideFrom(stops, first)
 end
 
 local function setWaypoint(loc, title)
-    if TomTom and TomTom.AddWaypoint then
+    local tomtom = ns.Providers.TomTom()
+    if tomtom then
         local uiMapId = ns.Source.UiMapFor and ns.Source.UiMapFor(loc.areaId)
         local x, y_ = ns.Source.ToZone(loc)
         if uiMapId and x then
-            TomTom:AddWaypoint(uiMapId, x / 100, y_ / 100, {title = title})
+            pcall(tomtom.AddWaypoint, tomtom, uiMapId, x / 100, y_ / 100, {title = title})
             return
         end
     end

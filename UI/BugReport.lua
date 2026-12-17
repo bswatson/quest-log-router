@@ -115,7 +115,8 @@ function BugReport.Environment(opts)
     if ns.Providers and ns.Providers.Status then
         local parts = {}
         for _, p in ipairs(call(ns.Providers.Status) or {}) do parts[#parts + 1] = p[1] .. (p[2] and " yes" or " no") end
-        parts[#parts + 1] = "TomTom " .. ((TomTom and TomTom.AddWaypoint) and "yes" or "no")
+        local realTomTom = ns.Providers.TomTom and call(ns.Providers.TomTom)
+        parts[#parts + 1] = "TomTom " .. (realTomTom and "yes" or (type(TomTom) == "table" and "no (stand-in)" or "no"))
         add("Used by Quest Log Router: " .. table.concat(parts, ", "))
     end
     add("Settings: " .. wrap(settingsList(), 100):gsub("\n", "\n  "))
