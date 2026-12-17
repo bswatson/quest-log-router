@@ -1045,7 +1045,7 @@ local function renderZones(plan)
         end
     end
     if #zones == 0 and #hidden > 0 and z and #(z.zones or {}) > 0 then
-        addRow({text = c("grey", "Every zone with quests for you is left off. Bring one back below."), height = 32})
+        addRow({text = c("grey", "Every zone with quests for you is left off. Bring one back under Left off."), height = 32})
     elseif #zones == 0 then
         addRow({text = c("grey", "Quest Log Router is still reading the quest database, or no zone at your level has quests left."), height = 32})
     end
