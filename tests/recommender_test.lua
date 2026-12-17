@@ -435,8 +435,13 @@ do
     ns.Source.StarterPoints = function() return {P(0, 0, ZONE_B)} end
     ns.Source.ObjectivesFromDB = function() return {{points = {P(300, 0, ZONE_B), P(310, 0, ZONE_B), P(5000, 0, ZONE_FAR)}}} end
     ns.Source.FinisherPoints = function() return {P(0, 400, ZONE_B)} end
-    local yards = Rec.ZoneQuestWalk(31, ZONE_B, nil)
+    local yards = Rec.ZoneQuestWalk(31, ZONE_B, nil, 1)
     check(math.abs(yards - (305 + math.sqrt(305 ^ 2 + 400 ^ 2))) < 1, "a quest's walk: giver, work, hand-in (" .. yards .. ")")
+    -- Handed in on another continent: the trip there counts.
+    ns.Source.FinisherPoints = function() return {P(0, 0, ZONE_FAR, 1)} end
+    local away = Rec.ZoneQuestWalk(31, ZONE_B, nil, 1)
+    check(math.abs(away - (305 + Rec.OTHER_CONTINENT_SECONDS)) < 1, "a hand-in elsewhere is a trip there (" .. away .. ")")
+    ns.Source.FinisherPoints = function() return {P(0, 400, ZONE_B)} end
     local _, walked = Rec.ZoneRun({{questId = 31, qLevel = 6}}, 11, 20, ZONE_B)
     local _, still = Rec.ZoneRun({{questId = 31, qLevel = 6}}, 11, 20)
     check(walked > still, "a zone's time includes walking between its quests")

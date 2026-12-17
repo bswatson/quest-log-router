@@ -1007,11 +1007,11 @@ local function renderZones(plan)
                         string.format("Doing them, lowest first: about %s XP (hand-ins and kills) in about %s%s",
                             thousands(zone.xp or 0), duration(zone.seconds), (zone.endLevel and z.level and zone.endLevel > z.level)
                             and (", reaching level " .. zone.endLevel) or ""),
-                        string.format("Getting there: about %s. XP an hour counts it, and the walking between the zone's quests.",
+                        string.format("Getting there: about %s. XP an hour counts it, and the travel between the quests' givers, work and hand-ins.",
                             duration(zone.travel or 0)),
                         "Quests you've outlevelled by the time you get to them count for less.",
                         "Click to open its map.",
-                        zone.dungeon and "Dungeon quests, wherever you pick them up. Kill XP is a group of five's share." or nil},
+                        zone.dungeon and "Dungeon quests, wherever you pick them up: an hour for the run, plus the trips to their givers. Kill XP is a group of five's share." or nil},
                     onClick = function() openMap(areaId) end})
             end
         end

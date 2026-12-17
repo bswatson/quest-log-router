@@ -3023,44 +3023,56 @@ Rec.zoneSummary = nil
 ---for included, and roughly how long it takes.
 ---@param quests table[] {questId, qLevel, isNew}
 ---@return number xp, number seconds, integer endLevel, number weighted (new content counted extra)
--- Walking inside a zone: from where you are to a quest's giver, out to where its work is, and back to
--- whoever takes it. Points elsewhere (another zone's hand-in, another continent) aren't walked here.
+-- Walking a zone's quests: from where you are to a quest's giver, out to where its work is, and to
+-- whoever takes it. Inside the zone that's a walk; work or a hand-in elsewhere (another zone, another
+-- continent) is a trip there, by flight path when you know one, timed like a route's travel.
 local ZONE_WORK_RADIUS = 150 -- yards: spawns this close together are one place to do the work
 
-local function nearestIn(points, from, areaId)
+local function nearestOf(points, from)
     local best, bestD
     for _, p in ipairs(points or {}) do
-        if p.areaId == areaId and (not from or p.inst == from.inst) then
-            local d = from and Geo.Straight(from, p) or 0
-            if not bestD or d < bestD then best, bestD = p, d end
-        end
+        local d = from and Geo.Distance(from, p) or 0
+        if not bestD or d < bestD then best, bestD = p, d end
     end
-    return best, bestD or 0
+    return best
 end
 
----Yards walked for one quest in `areaId`, starting at `from`; returns the yards and where you end up.
-function Rec.ZoneQuestWalk(questId, areaId, from)
+---Seconds to do one quest's walking and trips for a zone, starting at `from`; returns the seconds and
+---where you end up. Only steps that are in the zone are walked at your pace; steps elsewhere are trips.
+function Rec.ZoneQuestWalk(questId, areaId, from, walkSpeed)
     local src = S()
-    local yards, at = 0, from
+    walkSpeed = walkSpeed or math.max(1, Geo.groundSpeed or 7) / Rec.TravelFactor()
+    local seconds, at = 0, from
     local function go(points)
-        local p, d = nearestIn(points, at, areaId)
-        if p then yards, at = yards + d, p end
+        local inZone = {}
+        for _, p in ipairs(points or {}) do
+            if p.areaId == areaId and (not at or p.inst == at.inst) then inZone[#inZone + 1] = p end
+        end
+        local p = nearestOf(#inZone > 0 and inZone or points, at)
+        if not p then return end
+        if at then
+            if #inZone > 0 then
+                seconds = seconds + Geo.Straight(at, p) / walkSpeed
+            elseif p.inst ~= at.inst then
+                seconds = seconds + Rec.OTHER_CONTINENT_SECONDS
+            else
+                seconds = seconds + Geo.Distance(at, p) / math.max(1, Geo.groundSpeed or 7)
+            end
+        end
+        at = p
     end
     go(src.StarterPoints(questId))
     for _, o in ipairs(src.ObjectivesFromDB and src.ObjectivesFromDB(questId) or {}) do
-        local inZone = {}
-        for _, p in ipairs(o.points or {}) do
-            if p.areaId == areaId then inZone[#inZone + 1] = p end
-        end
-        if #inZone > 0 then
-            local clusters = Geo.Cluster(inZone, ZONE_WORK_RADIUS)
+        if #(o.points or {}) > 0 then
             local spots = {}
-            for _, c in ipairs(clusters) do spots[#spots + 1] = {x = c.x, y = c.y, inst = c.inst, areaId = areaId} end
+            for _, c in ipairs(Geo.Cluster(o.points, ZONE_WORK_RADIUS)) do
+                spots[#spots + 1] = {x = c.x, y = c.y, inst = c.inst, areaId = c.areaId}
+            end
             go(spots)
         end
     end
     go(src.FinisherPoints(questId))
-    return yards, at
+    return seconds, at
 end
 
 function Rec.ZoneRun(quests, level, perKill, areaId, killShare)
@@ -3081,9 +3093,9 @@ function Rec.ZoneRun(quests, level, perKill, areaId, killShare)
             local gained = Rec.QuestXPAt(q.questId, L)
             seconds = seconds + Rec.QUEST_MINUTES * 60
             if areaId then
-                local yards
-                yards, at = Rec.ZoneQuestWalk(q.questId, areaId, at)
-                seconds = seconds + yards / walkSpeed
+                local walked
+                walked, at = Rec.ZoneQuestWalk(q.questId, areaId, at, walkSpeed)
+                seconds = seconds + walked
             end
             local needs = src.NeedsFromDB(q.questId) or {}
             local per = math.max(1, math.floor(src.ObjectiveUnits(q.questId) / math.max(1, #needs) + 0.5))
@@ -3118,6 +3130,9 @@ Rec.ZONE_LEVELS_ABOVE = 4
 
 -- A dungeon's mob XP is shared with your group: a full group of five gets a 40% bonus, split five ways.
 Rec.GROUP_XP_SHARE = 1.4 / 5
+-- One run of a dungeon: finding a group, getting everyone there, and clearing it. Its quests' own kills
+-- happen during the run, so they aren't timed again.
+Rec.DUNGEON_RUN_MINUTES = 60
 
 function Rec.BuildZoneSummaryAsync(level, settings)
     local src = S()
@@ -3157,9 +3172,10 @@ function Rec.BuildZoneSummaryAsync(level, settings)
         if count == 0 then return end
         -- What doing them would really give: hand-ins and kills, each at the level you'll be by then
         -- (earlier quests level you up, so later ones pay less). In a dungeon the kills are shared and
-        -- there's no walking between givers to count (they're mostly outside).
-        local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, perKill, not dungeon and area or nil,
+        -- happen during one run; the trips to its givers and hand-ins (mostly outside) still count.
+        local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, dungeon and 0 or perKill, area,
             dungeon and Rec.GROUP_XP_SHARE or nil)
+        if dungeon then seconds = seconds + Rec.DUNGEON_RUN_MINUTES * 60 end
         summary[#summary + 1] = {
             areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
             xp = xp, seconds = seconds, endLevel = endLevel, dungeon = dungeon,
