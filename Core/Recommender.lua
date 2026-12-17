@@ -3240,8 +3240,8 @@ function Rec.ZoneAdvice(plan, settings)
             areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
             minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp, seconds = z.seconds, endLevel = z.endLevel,
             travel = travel, xpPerHour = rate,
-            -- Time to gain a level there, getting there included.
-            levelIn = (rate and levelXP > 0 and z.xp >= levelXP) and (levelXP / rate * 3600 + travel) or nil,
+            -- Time to gain a level there, getting there included (the rate already counts it).
+            levelIn = (rate and levelXP > 0 and z.xp >= levelXP) and (levelXP / rate * 3600) or nil,
             otherContinent = otherContinent,
             here = z.areaId == current,
             onRoute = onRoute[z.areaId] or false,
