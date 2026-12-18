@@ -395,10 +395,10 @@ local forceAgain = false -- you asked while one was already running: run a full 
 
 local function finishRefresh(job, plan)
     lastRefreshAt = now()
-    -- The route ends at a higher level: work out "Where next" for that level (it re-plans when done).
-    local endLevel = plan and plan.xp and plan.xp.endLevel
-    if endLevel and Rec.zoneSummary and Rec.zoneSummary.level ~= endLevel and ns.RebuildZoneSummary then
-        ns.RebuildZoneSummary(endLevel)
+    -- Where next counts your quest log at your level: work it out again once a quest in it is done.
+    if plan and plan.log and Rec.zoneSummary and ns.RebuildZoneSummary
+        and (Rec.LogKey(plan.log) ~= Rec.zoneSummary.logKey or Rec.zoneSummary.level ~= UnitLevel("player")) then
+        ns.RebuildZoneSummary()
     end
     if ns.UI and ns.UI.SetBusy then ns.UI.SetBusy(false) end
     if announce and plan then
@@ -490,14 +490,10 @@ function ns.ScheduleRefresh(delay, soon)
     end)
 end
 
--- "Where next" is for the level you'll be when this route is done (the plan's end level), not the
--- level you are now: that's when you'll go there.
-local function rebuildZoneSummary(level)
+-- "Where next" is where to go from here, now: at your level, with the quests in your log counted.
+local function rebuildZoneSummary()
     if not Rec.zoneIndex then return end
-    if type(level) ~= "number" then level = nil end
-    level = level or ns.state.zoneLevel or UnitLevel("player")
-    if level < UnitLevel("player") then level = UnitLevel("player") end
-    ns.state.zoneLevel = level
+    local level = UnitLevel("player")
     ns.RunJob("zone-summary", function() Rec.BuildZoneSummaryAsync(level, ns.settings) end, function(job)
         ns.stats.zoneSummaryMs = job.cpu
         ns.ScheduleRefresh(0.1)
@@ -798,7 +794,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
             -- What you can pick up has changed. Give Questie a moment to record it first.
             After(2, function()
                 questStateChanged()
-                if event == "PLAYER_LEVEL_UP" or event == "QUEST_TURNED_IN" then rebuildZoneSummary() end -- same end level, new state
+                rebuildZoneSummary() -- your level or your quest log changed
                 ns.ScheduleRefresh(0)
             end)
         else

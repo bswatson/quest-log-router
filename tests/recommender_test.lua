@@ -472,6 +472,42 @@ do
     Rec.zoneIndex = nil
 end
 
+do
+    -- Quests already in your log count in Where next, where their work is left.
+    local quests = {
+        [41] = {level = 10, req = 8, area = ZONE_A, inLog = true, xp = 1000, starter = {P(0, 0, ZONE_A)},
+            objectives = {{points = {P(300, 0, ZONE_B), P(320, 0, ZONE_B)}}}, finisher = {P(0, 0, ZONE_A)}},
+        [42] = {level = 10, req = 8, area = ZONE_A, inLog = true, xp = 700, finisher = {P(400, 0, ZONE_B)},
+            objectives = {{points = {P(9000, 0, ZONE_C)}}},
+            needs = {{kind = "kill", mobs = {{id = 1, maxLevel = 10}}}}, units = 10},
+        [43] = {level = 20, req = 15, area = ZONE_B, inLog = true, xp = 5000, objectives = {{points = {P(300, 0, ZONE_B)}}}},
+        [44] = {level = 10, req = 8, area = ZONE_B, xp = 900, starter = {P(500, 0, ZONE_B)}},
+    }
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = quests,
+        log = {{questId = 41, complete = 0}, {questId = 42, complete = 1}, {questId = 43, complete = 0}}}
+    ns.Source = fakeSource(world)
+    ns.Source.QuestXPAt = function(id) return quests[id].xp end
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    runCoroutine(Rec.BuildZoneSummaryAsync, 10, settings())
+    local zones = {}
+    for _, z in ipairs(Rec.zoneSummary.zones) do zones[z.areaId] = z end
+    check(zones[ZONE_B] and zones[ZONE_B].count == 3 and zones[ZONE_B].logCount == 2,
+        "quests in your log count in where next, with the ones you can pick up (" .. tostring(zones[ZONE_B] and zones[ZONE_B].count) .. ")")
+    check(zones[ZONE_A] == nil, "a quest in your log counts where its work is left, not where you picked it up")
+    check(zones[ZONE_B].xp == 1000 + 700 + 900, "their hand-ins count; a complete one has no kills left (" .. zones[ZONE_B].xp .. ")")
+    local byId = {}
+    for _, d in ipairs(zones[ZONE_B].details) do byId[d.questId] = d end
+    check(byId[42].kills == 0 and byId[42].killXP == 0, "a complete quest needs no more kills")
+    check(byId[41].walk < 400, "no walk to a giver for a quest you already have (" .. byId[41].walk .. ")")
+    local left = Rec.zoneSummary.logLeftOut
+    check(#left == 1 and left[1].questId == 43 and left[1].reason:find("red", 1, true),
+        "a quest in your log that's too high isn't counted, and debug says why")
+    check(Rec.zoneSummary.logKey == "41,42c,43", "where next remembers the quest log it was worked out from")
+    Rec.zoneIndex = nil
+    Rec.zoneSummary = nil
+end
+
 ---------------------------------------------------------------------------------------------------
 print("Dungeons for your level")
 ---------------------------------------------------------------------------------------------------

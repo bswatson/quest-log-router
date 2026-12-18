@@ -1004,15 +1004,18 @@ local function renderZones(plan)
                 if zone.onRoute then extra[#extra + 1] = c("grey", "on your route") end
                 if zone.otherContinent then extra[#extra + 1] = c("grey", "other continent") end
                 local areaId = zone.mapAreaId or zone.areaId
+                local inLog = zone.logCount or 0
+                local countText = string.format("%d quests%s", zone.count, inLog > 0 and (" (" .. inLog .. " in your log)") or "")
                 gap(6)
                 addRow({bg = "panel", icon = zone.dungeon and (ICON.dungeon or ICON.zone) or ICON.zone, iconSize = 22, height = 44, font = "heading",
-                    text = c("white", zone.name) .. "\n" .. c("grey", string.format("%d quests, level %s", zone.count, range)
+                    text = c("white", zone.name) .. "\n" .. c("grey", string.format("%s, level %s", countText, range)
                         .. (zone.levelIn and (" · a level in " .. duration(zone.levelIn)) or ""))
                         .. (#extra > 0 and ("\n" .. table.concat(extra, ", ")) or ""),
                     right = zone.xpPerHour and (c("green", thousands(zone.xpPerHour) .. " XP/h") .. "\n"
                         .. c("grey", thousands(zone.xp or 0) .. " XP")) or nil,
-                    tooltip = {zone.name, zone.count .. " quests you can pick up" .. (z.level and (" at level " .. z.level) or ""),
-                        "Quest levels " .. range .. " (up to orange; red ones are too hard to start and aren't counted)",
+                    tooltip = {zone.name, string.format("%d you can pick up%s, %d in your log", zone.count - inLog,
+                        z.level and (" at level " .. z.level) or "", inLog),
+                        "Quest levels " .. range .. " (up to orange; red ones are too hard to start and aren't counted). Quests in your log count where their work is left, with no giver to walk to; complete ones just for the hand-in.",
                         string.format("Doing them, lowest first: about %s XP (hand-ins and kills) in about %s%s",
                             thousands(zone.xp or 0), duration(zone.seconds), (zone.endLevel and z.level and zone.endLevel > z.level)
                             and (", reaching level " .. zone.endLevel) or ""),
