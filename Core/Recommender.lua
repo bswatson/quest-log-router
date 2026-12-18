@@ -3152,6 +3152,28 @@ local dungeonSources -- the dungeons and their quests (below, with "Dungeons at 
 -- Dungeon Journal and Attune names that are nothing like Questie's.
 Rec.DUNGEON_ALIASES = {["Sunken Temple"] = "The Temple of Atal'Hakkar", ["The Shapers Terrace"] = "The Shaper's Terrace"}
 
+---The Questie area of the dungeon called `name` (a Dungeon Journal or Attune name), or nil. Names differ:
+---"Lower Blackrock Spire" is in the instance Questie calls "Blackrock Spire", "Scarlet Monastery: Library"
+---in "Scarlet Monastery", "Hall of Thanes" in "The Hall of Thanes", and "Sunken Temple" is "The Temple of
+---Atal'Hakkar". An exact name wins; otherwise the longest Questie name found in it.
+function Rec.DungeonAreaByName(name)
+    if not name then return nil end
+    local function plain(n) return (n:gsub("^The ", "")) end
+    local wanted = plain(Rec.DUNGEON_ALIASES[name] or name)
+    local best, bestLen
+    for areaId, d in pairs(Rec.dungeons or {}) do
+        if d.name then
+            local theirs = plain(d.name)
+            if theirs == wanted then return areaId end
+            if wanted:find(theirs, 1, true) and (not bestLen or #theirs > bestLen
+                or (#theirs == bestLen and areaId < best)) then
+                best, bestLen = areaId, #theirs
+            end
+        end
+    end
+    return best
+end
+
 -- A dungeon's mob XP is shared with your group: a full group of five gets a 40% bonus, split five ways.
 Rec.GROUP_XP_SHARE = 1.4 / 5
 -- One run of a dungeon: finding a group, getting everyone there, and clearing it. Its quests' own kills
@@ -3304,16 +3326,7 @@ function Rec.BuildZoneSummaryAsync(level, settings)
         }
     end
 
-    -- "Lower Blackrock Spire" is in the instance Questie calls "Blackrock Spire", "Hall of Thanes" in "The
-    -- Hall of Thanes", and "Sunken Temple" is "The Temple of Atal'Hakkar".
-    local function plain(name) return (name:gsub("^The ", "")) end
-    local function areaFor(dg)
-        if dg.areaId then return dg.areaId end
-        local name = plain(Rec.DUNGEON_ALIASES[dg.name] or dg.name)
-        for areaId, d in pairs(Rec.dungeons or {}) do
-            if d.name and name:find(plain(d.name), 1, true) then return areaId end
-        end
-    end
+    local function areaFor(dg) return dg.areaId or Rec.DungeonAreaByName(dg.name) end
     -- A dungeon that can't be placed leaves its quests to the zones they're picked up in.
     for _, dg in ipairs(dungeons) do
         if areaFor(dg) then
@@ -3509,10 +3522,8 @@ Rec.DUNGEON_LEVELS_ABOVE = 2   -- ... until this many levels above its highest q
 dungeonSources = function()
     local src = S()
     local out = {}
-    -- Areas and Attune entries by dungeon name; a Dungeon Journal wing ("Scarlet Monastery: Library")
-    -- uses its dungeon's.
-    local areaByName = {}
-    for areaId, d in pairs(Rec.dungeons or {}) do areaByName[d.name] = areaId end
+    -- Attune entries by dungeon name; a Dungeon Journal wing ("Scarlet Monastery: Library") uses its
+    -- dungeon's. Areas come from Rec.DungeonAreaByName, which knows the names Questie spells differently.
     local attuneByName = {}
     local attunes = ns.Providers and ns.Providers.Attunes and ns.Providers.Attunes()
     for _, a in ipairs(attunes or {}) do
@@ -3531,7 +3542,7 @@ dungeonSources = function()
                     details[q.id] = q
                 end
             end
-            local areaId = areaByName[j.name] or areaByName[base(j.name)]
+            local areaId = Rec.DungeonAreaByName(j.name)
             local d = areaId and Rec.dungeons[areaId] or {}
             local attune = attuneByName[j.name] or attuneByName[base(j.name)]
             out[#out + 1] = {name = j.name, areaId = areaId, entranceAreaId = d.entranceAreaId, location = j.location,
@@ -3549,7 +3560,7 @@ dungeonSources = function()
                 for _, id in ipairs(a.quests) do
                     if src.QuestExists(id) and src.IsForPlayer(id) then ids[#ids + 1] = id end
                 end
-                local areaId = areaByName[a.name]
+                local areaId = Rec.DungeonAreaByName(a.name)
                 local d = areaId and Rec.dungeons[areaId] or {}
                 out[#out + 1] = {name = a.name, areaId = areaId, entranceAreaId = d.entranceAreaId,
                     minLevel = a.minLevel, maxLevel = a.maxLevel, ids = ids, icon = a.icon, attuneId = a.attuneId}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: with the Dungeon Journal, dungeons it names differently from Questie (Sunken Temple, Lower
+  and Upper Blackrock Spire, Hall of Thanes) had no Plan run or Map button in Goals, so you couldn't
+  plan a run there.
 - "Where next" counts the quests already in your log: each in the zone where its work is left (or its
   dungeon), with no giver to walk to, and a complete one just for its hand-in. Each entry says how
   many are in your log.
