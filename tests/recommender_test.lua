@@ -576,6 +576,18 @@ do
     local zone17
     for _, z in ipairs(Rec.zoneSummary.zones) do if z.areaId == 17 and not z.dungeon then zone17 = z end end
     check(zone17 and zone17.count >= 1, "... and its quests still count in their zone")
+    -- Goals: a Journal dungeon named unlike Questie's instance still has its area and entrance, so it can be
+    -- planned as a run (Sunken Temple, Lower Blackrock Spire).
+    local journalList = Rec.DungeonAdvice(36, settings()) or {}
+    local lower
+    for _, d in ipairs(journalList) do if d.name == "Lower Razorfen Downs" then lower = d end end
+    check(lower and lower.areaId == RFD and lower.entranceAreaId == 17,
+        "a Journal wing gets its instance's area and entrance, so Plan run is offered")
+    Rec.DUNGEON_ALIASES["Sunken Kraul"] = "Razorfen Kraul"
+    check(Rec.DungeonAreaByName("Sunken Kraul") == RFK, "a dungeon Questie names differently is found by its alias")
+    Rec.DUNGEON_ALIASES["Sunken Kraul"] = nil
+    check(Rec.DungeonAreaByName("Scarlet Monastery: Library") == SM and Rec.DungeonAreaByName("Razorfen Downs") == RFD
+        and Rec.DungeonAreaByName("Nowhere Keep") == nil, "Journal wings use their instance; unknown names have none")
     ns.Providers = nil
     check(Rec.DungeonRunMinutes("Upper Blackrock Spire") == 55 and Rec.DungeonRunMinutes("Lower Blackrock Spire") == 90 and Rec.DungeonRunMinutes("Razorfen Downs") == 45
         and Rec.DungeonRunMinutes("Stratholme: Undead") == 45 and Rec.DungeonRunMinutes("Stratholme: Living") == 60
