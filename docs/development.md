@@ -17,6 +17,14 @@ On Linux: `apt install luajit luarocks`, then the same `luarocks` line.
 Keep the clone in the game's `Interface/AddOns/QuestLogRouter` folder, or symlink it there, so `/reload` in
 game picks up your edits.
 
+The debug log (`/qlr log`) lives in its own small load-on-demand addon, `QuestLogRouter_Log/`, so its
+saved file stays apart from your settings. The release ZIP puts it beside `QuestLogRouter` in AddOns; with a
+symlinked clone, link it too:
+
+```sh
+ln -s "$PWD/QuestLogRouter_Log" "/Applications/World of Warcraft/_forever_/Interface/AddOns/QuestLogRouter_Log"
+```
+
 Then install the git hooks once:
 
 ```sh

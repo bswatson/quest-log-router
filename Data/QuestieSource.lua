@@ -113,13 +113,21 @@ end
 function Source.AddSpawns(spawns, out)
     if type(spawns) ~= "table" then return out end
     for areaId, coords in pairs(spawns) do
+        local entrances = ZoneDB.GetDungeonLocation and ZoneDB:GetDungeonLocation(areaId)
+        -- A dungeon's own area: every spawn in it is inside, even one given with real coordinates (some
+        -- Forever bosses are), which would otherwise land on a map spot outside that means nothing.
+        local inside = type(entrances) == "table" and #entrances > 0
+        local atEntrance = false
         for _, c in ipairs(coords) do
             if #out >= MAX_POINTS then return out end
-            if c[1] == -1 or c[2] == -1 then
-                local entrances = ZoneDB.GetDungeonLocation and ZoneDB:GetDungeonLocation(areaId)
-                for _, e in ipairs(entrances or {}) do
-                    local p = Source.ToWorld(e[1], e[2], e[3])
-                    if p then p.dungeon = areaId; out[#out + 1] = p end
+            if inside or c[1] == -1 or c[2] == -1 then
+                -- One point per entrance stands for all of the spawns inside.
+                if not atEntrance then
+                    atEntrance = true
+                    for _, e in ipairs(entrances or {}) do
+                        local p = Source.ToWorld(e[1], e[2], e[3])
+                        if p then p.dungeon = areaId; out[#out + 1] = p end
+                    end
                 end
             else
                 local p = Source.ToWorld(areaId, c[1], c[2])

@@ -1125,14 +1125,28 @@ do
 end
 
 do
-    -- The debug log: snapshots and events, only while it's on.
+    -- The debug log: snapshots and events, only while it's on, kept by its own addon (QuestLogRouter_Log)
+    -- in its own saved file. A log an older version left in your settings moves there.
+    local savedAddOns = C_AddOns
+    local loadedLog = 0
+    C_AddOns = setmetatable({LoadAddOn = function(name)
+        if name ~= "QuestLogRouter_Log" then return false end
+        loadedLog = loadedLog + 1
+        QuestLogRouterLog = QuestLogRouterLog or {}
+        return true
+    end}, {__index = savedAddOns})
+    QuestLogRouterDB.debugRecord = {snapshots = {}, events = {"an older log"}}
     SlashCmdList.QUESTLOGROUTER("log on")
     pump()
+    check(QuestLogRouterDB.debugRecord == nil and QuestLogRouterLog and QuestLogRouterLog.record
+        and QuestLogRouterLog.record.events[1] == "an older log",
+        "the log moves out of your settings into its own file")
+    check(loadedLog == 1, "its addon is loaded once")
     onEvent(eventFrame, "CHAT_MSG_COMBAT_XP_GAIN")
     onEvent(eventFrame, "CHAT_MSG_COMBAT_XP_GAIN")
     onEvent(eventFrame, "QUEST_TURNED_IN", 1, 450)
     pump()
-    local l = QuestLogRouterDB.debugRecord
+    local l = QuestLogRouterLog.record
     local last = ""
     for _, e in ipairs(l and l.events or {}) do if e:find("handed in", 1, true) then last = e end end
     check(l and #l.snapshots >= 1 and l.snapshots[1].text:find("== Route", 1, true)
@@ -1140,17 +1154,20 @@ do
         "with the log on, a snapshot of the plan is saved (the short version)")
     check(last:find("handed in", 1, true) and last:find("+450 XP", 1, true) and last:find("(2 kills since the last line)", 1, true),
         "hand-ins are logged with their XP, kills counted into the next line: " .. last)
+    check(QuestLogRouterDB.debugRecord == nil, "and nothing of it goes in your settings")
     SlashCmdList.QUESTLOGROUTER("log off")
     local n = #l.events
     onEvent(eventFrame, "QUEST_TURNED_IN", 1, 450)
     pump()
-    check(#QuestLogRouterDB.debugRecord.events == n, "with the log off, nothing more is written")
+    check(#QuestLogRouterLog.record.events == n, "with the log off, nothing more is written")
     SlashCmdList.QUESTLOGROUTER("log clear")
-    check(QuestLogRouterDB.debugRecord == nil, "/qlr log clear empties it")    SlashCmdList.QUESTLOGROUTER("debug snapshot Route sends me over the Hill")
-    local snap = QuestLogRouterDB.debugRecord and QuestLogRouterDB.debugRecord.snapshots[1]
+    check(QuestLogRouterLog.record == nil, "/qlr log clear empties it")
+    SlashCmdList.QUESTLOGROUTER("debug snapshot Route sends me over the Hill")
+    local snap = QuestLogRouterLog.record and QuestLogRouterLog.record.snapshots[1]
     check(snap and snap.reason == "you: Route sends me over the Hill" and snap.text:find("Other quests near your route", 1, true),
         "/qlr debug snapshot saves the full debug text now, with your note, even with the log off")
     SlashCmdList.QUESTLOGROUTER("log clear")
+    C_AddOns = savedAddOns
 end
 
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.
@@ -1202,6 +1219,13 @@ do
     GetBindLocation = function() return "Somewhere Else" end
     check(ns.Hearth.Available() == nil, "bound somewhere it hasn't seen (and no flight path by that name): not offered")
     GetBindLocation, GetItemCount, GetItemCooldown = nil, nil, nil
+end
+
+do
+    -- Spawns in a dungeon's own area are inside it, even with real coordinates (some Forever bosses):
+    -- they map to the entrance, once, never to a spot on the outside map.
+    local pts = ns.Source.AddSpawns({[718] = {{-1, -1}, {40, 60}, {41, 61}}}, {})
+    check(#pts == 1 and pts[1].dungeon == 718, "a dungeon's spawns are its entrance, once (" .. #pts .. ")")
 end
 
 -- Errors are now logged rather than raised, so make sure nothing above quietly failed.

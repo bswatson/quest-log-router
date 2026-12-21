@@ -1,0 +1,3 @@
+-- Quest Log Router (debug log): holds the debug log in its own saved variable, QuestLogRouterLog, so the
+-- main settings file stays small. Quest Log Router loads it on demand (UI/Debug.lua) and does the rest.
+local _ = ...

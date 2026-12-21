@@ -184,6 +184,19 @@ do
     check(t["20:obj1"] == nil and t["20:turnin"] == nil, "far follow-up's work is not planned")
     check(t["30:pickup"] == nil, "a follow-up already in the log is not projected again")
 
+    -- A follow-up whose work is inside a dungeon (Egg Freezing, in Upper Blackrock Spire): picked up and
+    -- noted, not routed to the entrance and back.
+    local entrance = P(300, 0); entrance.dungeon = 1583
+    world.quests[10].followUps[#world.quests[10].followUps + 1] = 40
+    world.quests[40] = {name = "Egg Freezing", starter = {P(100, 0)}, finisher = {P(100, 0)},
+        objectives = {{text = "Rookery Egg", points = {entrance}}}}
+    t = byId((Rec.BuildTasks(world.log, world.player, 10, settings({followUpDepth = 1}))))
+    check(t["40:pickup"] and t["40:pickup"].leadsAway and t["40:pickup"].leadsTo == 1583,
+        "a follow-up done inside a dungeon is picked up and noted")
+    check(t["40:obj1"] == nil and t["40:turnin"] == nil, "its work and hand-in aren't routed")
+    world.quests[40] = nil
+    table.remove(world.quests[10].followUps)
+
     t = byId((Rec.BuildTasks(world.log, world.player, 10, settings({followUpDepth = 2}))))
     check(t["12:pickup"] and t["12:pickup"].after[1] == "11:turnin", "depth 2 chains the second follow-up")
     check(t["12:turnin"] and t["12:turnin"].after[1] == "12:pickup", "follow-up without objectives turns in after pickup")
@@ -1606,6 +1619,28 @@ do
     plan.route[4].loc = P(15, 15)
     Rec.AddFlightPaths(plan, settings({stopRadius = 90}), {{id = 3, name = "Gorrik", loc = P(15, 15)}})
     check(plan.route[1].task.id == "fp:3", "the flight path you're standing at comes first (" .. plan.route[1].task.id .. ")")
+
+    -- A quest giver beside a flight master you don't know (Valormok, in Azshara): the stop is about the
+    -- quest, so the flight path goes after it and the stop isn't shown as "learn the flight path".
+    plan = {player = P(0, 0), route = {step("pick", 3000), step("far", 6000)}}
+    plan.route[1].loc = P(3000, 2)
+    Rec.AddFlightPaths(plan, settings({stopRadius = 90, flightPathDetour = 900}),
+        {{id = 4, name = "Kroum", loc = P(3000, 0), node = "Valormok"}})
+    check(plan.route[1].task.id == "pick" and plan.route[2].task.id == "fp:4",
+        "the pickup comes first at the stop, then the flight path (" .. plan.route[1].task.id .. ")")
+    check(#plan.stops == 2 and plan.stops[1].steps[1].task.id == "pick", "and they share one stop, headed by the pickup")
+
+    -- Once the route has you learn it, the trip back there flies to it (Thunder Bluff back to Azshara).
+    Geo.SetFlightNetwork({{x = 0, y = 0, inst = 0, name = "Home"}})
+    plan = {player = P(0, 0), route = {step("pick", 6000), step("home", 50), step("back", 6050)}}
+    Rec.AddFlightPaths(plan, settings({stopRadius = 90, flightPathDetour = 900}),
+        {{id = 5, name = "Kroum", loc = P(6000, 0), node = "Valormok"}})
+    local back = plan.route[#plan.route]
+    check(back.task.id == "back" and back.flight and back.flight.to.name == "Valormok" and back.flight.to.learned,
+        "the leg back flies to the flight path learned earlier on the route")
+    check(back.travel < 3000, "and costs a flight, not the long walk (" .. math.floor(back.travel) .. " yd)")
+    check(#Geo.FlightNodes(0) == 1, "the flight paths you really know are left as they were")
+    Geo.SetFlightNetwork({})
 end
 
 print("No walking through a zone far above your level (Redridge to Badlands by Burning Steppes, at 40)")
@@ -1738,6 +1773,12 @@ do
     local noHearth = planner(full, log)()
     check(Rec.LogOverflow(noHearth, 20) > 0, "picking up first, the log goes over its limit")
     Rec.hearth = nil
+
+    -- Home on another continent (Stranglethorn to Camp Mojache): a cast, not a boat ride.
+    local away = {x = 100, y = 100, inst = 1, hearth = true}
+    local plan = {player = P(0, 0), route = {{loc = away, travel = 0, task = {id = "hearth", kind = "hearth", name = "Home"}}}}
+    Rec.GroupStops(plan, settings({stopRadius = 90}))
+    check(not plan.stops[1].crossing and plan.stops[1].overseas, "hearthing to another continent isn't timed as a crossing")
 end
 
 print("Rare drops are farmed along the way, near the mobs, and finished at the last visit")

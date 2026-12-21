@@ -582,6 +582,14 @@ local function nextSteps(ctx, questId, all)
     return out
 end
 
+-- Every place for it is a dungeon entrance standing in for spawns inside (Source.AddSpawns).
+local function allInDungeon(c)
+    for _, loc in ipairs(c) do
+        if not loc.dungeon then return false end
+    end
+    return true
+end
+
 local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, pickupOnly, fromQuestId)
     if ctx.projected[questId] then return end
     ctx.projected[questId] = true
@@ -630,6 +638,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     end
     local finishers = candidatesFor(finisherPoints, anchor)
     local objTasks, far = {}, false
+    local inDungeon
     local viaDeps = {}
     for i, o in ipairs(objectives) do
         -- Items you already carry (or have put away) count before you even have the quest: two
@@ -648,6 +657,11 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             -- Not chained to this quest's pickup: Fish in a Bucket can be done before you have Catch of
             -- the Day, so the route does it whenever it passes by, and you keep the fish.
             viaDeps[#viaDeps + 1] = addSourceQuest(tasks, ctx, jv.viaQuest, units, name, o.need.name)
+        elseif #c > 0 and allInDungeon(c) then
+            -- Its work is inside a dungeon (Egg Freezing in Upper Blackrock Spire): like a quest in your
+            -- log whose work is there, it's picked up and noted, not routed to the entrance and back.
+            far = true
+            inDungeon = inDungeon or c[1].dungeon
         elseif #c > 0 then
             local _, d = Geo.Nearest(anchor, c)
             -- A follow-up whose work is far away is only noted. A suggestion already passed the
@@ -677,7 +691,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     if far then
         pickup.leadsAway = true
         local dest = (objTasks[1] and objTasks[1].candidates[1]) or finishers[1]
-        pickup.leadsTo = dest and dest.areaId
+        pickup.leadsTo = (type(inDungeon) == "number" and inDungeon) or (dest and dest.areaId)
         return
     end
     local deps = {}
@@ -1005,8 +1019,11 @@ function Rec.GroupStops(plan, settings)
     local travel, inst = 0, plan.player.inst
     for _, stop in ipairs(stops) do
         if stop.loc.inst ~= inst then
-            stop.crossing = true
-            stop.travelSeconds = Rec.OTHER_CONTINENT_SECONDS
+            -- A hearthstone home to another continent is the same short cast, not a boat ride.
+            if not stop.loc.hearth then
+                stop.crossing = true
+                stop.travelSeconds = Rec.OTHER_CONTINENT_SECONDS
+            end
             inst = stop.loc.inst
         else
             travel = travel + (stop.travel or 0)
@@ -1191,16 +1208,30 @@ function Rec.AddLevelUnlocked(plan, settings, player, perKill)
     end
 
     if added > 0 then
-        local prev = plan.player
-        for i = 1, #route do
-            local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-            route[i].travel = c
-            route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-            prev = route[i].loc
-        end
+        Rec.Retime(plan.player, route)
         Rec.GroupStops(plan, settings)
     end
     return added
+end
+
+---Measures each leg of the route again (travel, and the flight it takes). A flight path the route has
+---you learn counts as known from that step on: the trip back flies there instead of walking from the
+---last flight path you had.
+function Rec.Retime(start, route)
+    local learned = {}
+    local prev = start
+    for i = 1, #route do
+        local s = route[i]
+        local c, fromNode, toNode = Geo.Leg(prev, s.loc)
+        s.travel = c
+        s.flight = fromNode and {from = fromNode, to = toNode} or nil
+        prev = s.loc
+        if s.task.kind == "flightpath" then
+            learned[#learned + 1] = Geo.AddFlightNode({x = s.loc.x, y = s.loc.y, inst = s.loc.inst,
+                areaId = s.loc.areaId, name = s.task.node or s.task.name, learned = true})
+        end
+    end
+    for _, n in ipairs(learned) do Geo.RemoveFlightNode(n) end
 end
 
 ---Where a stop at `loc` would add the least travel to the route, and how much: index, yards.
@@ -1262,19 +1293,22 @@ function Rec.AddFlightPaths(plan, settings, masters)
             end
         end
         if bestCost and bestCost <= limit then
+            -- At a stop with other work (a quest giver beside the flight master), it goes after that work:
+            -- the stop is about the quest, and learning the flight path is what you do while there.
+            local radius = settings.stopRadius or 90
+            local j = bestAt
+            while route[j] and route[j].loc.inst == fm.loc.inst and Geo.Straight(route[j].loc, fm.loc) <= radius
+                and route[j].task.kind ~= "flightpath" do
+                j = j + 1
+                if not Planner.Joined(route, j) then bestAt = j end
+            end
             table.insert(route, bestAt, {loc = fm.loc, task = {id = "fp:" .. fm.id, kind = "flightpath", name = fm.name,
-                who = fm.name}})
+                who = fm.name, node = fm.node}})
             added = added + 1
         end
     end
     if added > 0 then
-        local prev = plan.player
-        for i = 1, #route do
-            local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-            route[i].travel = c
-            route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-            prev = route[i].loc
-        end
+        Rec.Retime(plan.player, route)
         Rec.GroupStops(plan, settings)
     end
     return added
@@ -1436,13 +1470,7 @@ function Rec.FarmAlong(plan, settings)
         end
     end
     if spread > 0 then
-        local prev = start
-        for i = 1, #route do
-            local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-            route[i].travel = c
-            route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-            prev = route[i].loc
-        end
+        Rec.Retime(start, route)
         Rec.GroupStops(plan, settings)
     end
     return spread
@@ -1475,13 +1503,7 @@ function Rec.AddTrainer(plan, settings, trainers)
     if not best then return false end
     table.insert(route, bestAt, {loc = best.loc, task = {id = "trainer:" .. best.id, kind = "trainer", name = best.name,
         who = best.name}})
-    local prev = plan.player
-    for i = 1, #route do
-        local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-        route[i].travel = c
-        route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-        prev = route[i].loc
-    end
+    Rec.Retime(plan.player, route)
     Rec.GroupStops(plan, settings)
     return true
 end
@@ -1492,14 +1514,8 @@ function Rec.HereFirst(plan, settings)
     if not plan.route or #plan.route < 2 or not plan.player then return false end
     local route, moved = Planner.HereFirst(plan.player, plan.route)
     if not moved then return false end
-    local prev = plan.player
-    for i = 1, #route do
-        plan.route[i] = route[i]
-        local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-        route[i].travel = c
-        route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-        prev = route[i].loc
-    end
+    for i = 1, #route do plan.route[i] = route[i] end
+    Rec.Retime(plan.player, route)
     Rec.GroupStops(plan, settings)
     return true
 end
@@ -1569,13 +1585,7 @@ function Rec.OrderForXP(plan, settings, me, perKill)
     local _, moved = Rec.PolishForXP(plan.player, route, me, perKill, settings.xpTravelSlack)
     if not moved then return false end
     -- Travel and flights follow the new order.
-    local prev = plan.player
-    for i = 1, #route do
-        local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-        route[i].travel = c
-        route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-        prev = route[i].loc
-    end
+    Rec.Retime(plan.player, route)
     Rec.GroupStops(plan, settings)
     return true
 end
@@ -2057,6 +2067,7 @@ function Rec.Suggest(plan, settings)
         if not seen[q.questId] and sameContinent(q.questId) then
             add(q.questId, estimateDetour(q.questId, anchors, plan.player))
             out[#out].chainFor = target.name
+            out[#out].chainQuest = q.forQuest
         end
     end
 
