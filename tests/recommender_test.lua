@@ -904,6 +904,40 @@ do
     stored[5801] = 3
     local v = Rec.JudgeObjective(item, 34, settings())
     check(v.status == "bank" and v.reason:find("3 Kraul Guano"), "items in your bank or mailbox (Syndicator) count")
+
+    -- Show Me the Money!: the coin drops from dungeon bosses and from Azuregos, a level 63 world boss.
+    -- At 57 that's a raid's work, even with group quests allowed: only the dungeon bosses count.
+    local coin = {kind = "item", itemId = 83934, name = "Tarnished Undermine Real", objects = 0, vendors = {}, containers = 0,
+        drops = {{id = 1, name = "Lord Incendius", maxLevel = 60, elite = true},
+                 {id = 2, name = "Azuregos", maxLevel = 63, elite = true}}}
+    v = Rec.JudgeObjective(coin, 57, settings({allowGroup = true}))
+    check(v.status == "ok" and v.mobs and #v.mobs == 1 and v.mobs[1].name == "Lord Incendius",
+        "a world boss isn't where to farm it at 57; the dungeon boss is")
+    local savedNpc = ns.Source.NpcPoints
+    ns.Source.NpcPoints = function(id) return id == 2 and {P(9000, 0)} or {P(300, 0)} end
+    local pts = Rec.ObjectivePoints(v, {need = coin, points = {P(300, 0), P(9000, 0)}}, 83934)
+    check(#pts == 1 and pts[1].x == 300, "and the route only goes where the dungeon boss is")
+    ns.Source.NpcPoints = savedNpc
+    local onlyBoss = {kind = "kill", mobs = {{id = 2, name = "Azuregos", maxLevel = 63, elite = true}}}
+    check(Rec.JudgeObjective(onlyBoss, 57, settings({allowGroup = true})).status == "raid", "killing it is a raid's work")
+
+    -- Seeping Corruption: its empty vials are in your bank, not your bags: fetch them first.
+    stored[3568] = 4
+    ns.Source.QuestSourceItems = function(id) return id == 990 and {3568} or {} end
+    ns.Source.BagCount = function() return 0 end
+    ns.Source.Bankers = function() return {{id = 5, name = "Banker", loc = P(50, 0)}} end
+    world.quests[990] = {name = "Seeping Corruption", finisher = {P(60, 0)}}
+    local log = {{questId = 990, name = "Seeping Corruption", level = 52, complete = 0, objectives = {
+        {index = 1, text = "Filled Vial", done = false, points = {P(2000, 0), P(2005, 0), P(2010, 0)}, need = {kind = "event"}}}}}
+    local t = {}
+    for _, task in ipairs((Rec.BuildTasks(log, world.player, 57, settings()))) do t[task.id] = task end
+    check(t["990:bank"] and t["990:bank"].kind == "bank" and t["990:bank"].text:find("Item 3568", 1, true),
+        "a stop at the bank for the vials")
+    check(t["990:obj1"] and t["990:obj1"].after and t["990:obj1"].after[1] == "990:bank", "before going out to fill them")
+    ns.Source.BagCount = function() return 4 end
+    t = {}
+    for _, task in ipairs((Rec.BuildTasks(log, world.player, 57, settings()))) do t[task.id] = task end
+    check(t["990:bank"] == nil, "not when they're already in your bags")
     ns.Providers = nil
     Rec.dungeonIndex = nil
 end

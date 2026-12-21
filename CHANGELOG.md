@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fixed: an item that also drops from a world boss (Show Me the Money!, from Azuregos as well as dungeon
+  bosses) sent you to the world boss. A level 63 elite is a raid's work, even with group quests
+  allowed: the route only goes to the mobs you can take on.
+- A quest whose work needs an item you've put in your bank (Seeping Corruption's vials) starts with a
+  stop at a banker to take it out, before going out to do it.
+- Fixed: the Ahn'Qiraj War Effort's quests (The Horde Needs Your Help!) were suggested, though they
+  aren't given on WoW Forever.
+
 - Fixed: a stop where a quest giver stands beside a flight path you don't have yet was shown as
   "Learn the flight path", as if the route sent you across the map for it. The quest now heads the
   stop, and learning the flight path is what you do while there.

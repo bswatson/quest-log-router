@@ -118,6 +118,8 @@ local function taskLine(t)
         return T("run", "Run " .. name) .. (t.inside and ("  " .. T("mute", "+" .. #t.inside .. " inside")) or "")
     elseif t.kind == "trainer" then
         return T("blue", "Train new abilities") .. "  " .. T("mute", name)
+    elseif t.kind == "bank" then
+        return T("blue", tostring(t.text)) .. "  " .. T("mute", "for " .. name)
     elseif t.kind == "flightpath" then
         return T("blue", "Learn the flight path") .. "  " .. T("mute", name)
     elseif t.kind == "corpse" then

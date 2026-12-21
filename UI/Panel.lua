@@ -520,6 +520,10 @@ local function stepTooltip(step)
         return {"Hearth to " .. tostring(t.name), "Use your Hearthstone here: it takes you to " .. tostring(t.name)
             .. " faster than travelling, or lets you hand in finished quests there sooner and free quest log room."}
     end
+    if t.kind == "bank" then
+        tip[#tip + 1] = tostring(t.text) .. ": " .. tostring(t.name) .. " needs it with you, and it's in your bank."
+        return tip
+    end
     if t.kind == "flightpath" then
         tip[#tip + 1] = "A flight path you don't have yet, close to your route. Talk to " .. tostring(t.who)
             .. " to learn it: later trips can fly from here."
@@ -602,7 +606,8 @@ local function dropsFrom(t)
     return c("grey", "  from " .. names[1] .. (names[2] and (", " .. names[2]) or "") .. more)
 end
 
-local VERB_TEXT = {pickup = "pick up", turnin = "hand in", objective = "do", dungeon = "run", flightpath = "learn the flight path"}
+local VERB_TEXT = {pickup = "pick up", turnin = "hand in", objective = "do", dungeon = "run", flightpath = "learn the flight path",
+    bank = "take from the bank"}
 
 local function addStep(step, stop)
     local t = step.task
@@ -621,6 +626,9 @@ local function addStep(step, stop)
         spec.icon = ICON.turnin
         spec.text = c("blue", "Train new abilities") .. (t.who and c("grey", "  " .. t.who) or "")
         spec.onClick = function() openMap(areaId) end
+    elseif t.kind == "bank" then
+        spec.icon = ICON.turnin
+        spec.text = c("blue", tostring(t.text)) .. c("grey", "  for " .. tostring(t.name))
     elseif t.kind == "flightpath" then
         spec.icon = ICON.flight
         spec.text = c("blue", "Learn the flight path") .. (t.who and c("grey", "  " .. t.who) or "")
@@ -1540,7 +1548,8 @@ local function dButton(label, kind, fn)
     return b
 end
 
-local STEP_VERB = {pickup = "Pick up", turnin = "Hand in", dungeon = "Run", trainer = "Train at", flightpath = "Learn the flight path at"}
+local STEP_VERB = {pickup = "Pick up", turnin = "Hand in", dungeon = "Run", trainer = "Train at", flightpath = "Learn the flight path at",
+    bank = "From the bank, for"}
 
 local function findDungeon(plan, name)
     for _, d in ipairs(plan.dungeonOverview or {}) do if d.name == name then return d end end

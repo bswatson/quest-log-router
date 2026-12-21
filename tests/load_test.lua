@@ -1228,6 +1228,14 @@ do
     check(#pts == 1 and pts[1].dungeon == 718, "a dungeon's spawns are its entrance, once (" .. #pts .. ")")
 end
 
+do
+    -- The Ahn'Qiraj War Effort's quests (The Horde Needs Your Help!) aren't given on WoW Forever.
+    modules.QuestieQuestBlacklist = {AQWarEffortQuests = {[8792] = true}}
+    check(ns.Source.IsEventOnly(8792) and not ns.Source.IsDoable(8792), "a War Effort quest is never offered")
+    check(not ns.Source.IsEventOnly(1), "an ordinary quest isn't an event quest")
+    modules.QuestieQuestBlacklist = nil
+end
+
 -- Errors are now logged rather than raised, so make sure nothing above quietly failed.
 local logged = ns.ErrorText()
 check(logged:find("No Quest Log Router errors"), "no errors were logged during the whole run" ..

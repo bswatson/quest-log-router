@@ -191,12 +191,17 @@ end
 
 Rec.MOB_LEVELS_ABOVE = 2      -- normal mobs up to this many levels above you are fine solo
 Rec.ELITE_LEVELS_BELOW = 3    -- an elite is soloable once it is at least this many levels below you
+Rec.RAID_BOSS_LEVEL = 63       -- a "??" elite (Azuregos, Kazzak, raid bosses) needs a raid, not a group:
+                               -- "allow group quests" doesn't cover it
 
-local SEVERITY = {ok = 0, bank = 1, craft = 1, auction = 1, hard = 2, skill = 2, group = 3, unknown = 4}
+local SEVERITY = {ok = 0, bank = 1, craft = 1, auction = 1, hard = 2, skill = 2, group = 3, raid = 3, unknown = 4}
 
 local function M() return ns.Market end
 
 local function judgeMob(mob, level)
+    if mob.elite and mob.maxLevel >= Rec.RAID_BOSS_LEVEL and level < Rec.RAID_BOSS_LEVEL then
+        return {status = "raid", reason = string.format("%s is a level %d elite: a raid's work", mob.name, mob.maxLevel)}
+    end
     if mob.elite and mob.maxLevel > level - Rec.ELITE_LEVELS_BELOW then
         return {status = "group", reason = string.format("%s is a level %d elite", mob.name, mob.maxLevel)}
     end
@@ -217,6 +222,17 @@ local function easiestMob(mobs, level)
     return best
 end
 
+-- The mobs of `mobs` you can take on (in a group, when that's allowed): nil when that's all of them.
+local function usableMobs(mobs, level, settings)
+    local out = {}
+    for _, mob in ipairs(mobs or {}) do
+        local v = judgeMob(mob, level)
+        if v.status == "ok" or (v.status == "group" and settings.allowGroup) then out[#out + 1] = mob end
+    end
+    if #out == 0 or #out == #(mobs or {}) then return nil end
+    return out
+end
+
 ---@param need table? what the objective asks for (Source.Requirement)
 ---@return table {status, reason?}
 ---@param remaining number? how many are still needed (quests in your log): stored items only count
@@ -227,7 +243,9 @@ function Rec.JudgeObjective(need, level, settings, remaining)
     if need.kind == "kill" then
         if #need.mobs == 0 then return {status = "ok"} end
         local v = easiestMob(need.mobs, level)
-        if v.status == "group" and settings.allowGroup then return {status = "ok"} end
+        if v.status == "group" and settings.allowGroup then v = {status = "ok"} end
+        -- Only where the ones you can take on are: not the world boss that also counts.
+        if v.status == "ok" then v.mobs = usableMobs(need.mobs, level, settings) end
         return v
     elseif need.kind == "item" then
         local name = need.name or ("item " .. tostring(need.itemId))
@@ -238,7 +256,11 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         end
         local fromMobs = #need.drops > 0 and easiestMob(need.drops, level) or nil
         if fromMobs and fromMobs.status == "group" and settings.allowGroup then fromMobs = {status = "ok"} end
-        if fromMobs and fromMobs.status == "ok" then return fromMobs end
+        if fromMobs and fromMobs.status == "ok" then
+            -- Farmed only from the mobs you can take on (Show Me the Money!: not Azuregos at 57).
+            fromMobs.mobs = usableMobs(need.drops, level, settings)
+            return fromMobs
+        end
         -- The reward of another quest you can do (Bloodbelly Fish from Fish in a Bucket): do that one.
         local via, viaWhy = Rec.SourceQuest(need, level, settings)
         if via then return {status = "ok", viaQuest = via} end
@@ -368,8 +390,29 @@ function Rec.ObjectivePoints(verdict, o, questId)
     if verdict.via == "vendor" and src.VendorPoints then points = src.VendorPoints(o.need)
     elseif verdict.via == "auction" and src.AuctionHouses then points = src.AuctionHouses()
     else
-        -- An item from mobs: the spawns of the mobs it really comes from (Rec.MainDrops).
+        -- An item from mobs: the spawns of the mobs it really comes from (Rec.MainDrops), leaving out the
+        -- ones too strong for you (JudgeObjective's `mobs`).
         local main = Rec.MainDrops(o.need, questId)
+        if verdict.mobs and src.NpcPoints then
+            local ok = {}
+            for _, m in ipairs(verdict.mobs) do ok[m.id] = true end
+            local kept = {}
+            for _, m in ipairs(main or verdict.mobs) do if ok[m.id] then kept[#kept + 1] = m end end
+            if #kept == 0 then kept = verdict.mobs end
+            local ids = {}
+            for _, m in ipairs(kept) do ids[#ids + 1] = tostring(m.id) end
+            local key = tostring(questId) .. ":" .. tostring(o.need and (o.need.itemId or o.need.kind)) .. ":"
+                .. table.concat(ids, ",")
+            local pts = mainPointsCache[key]
+            if not pts then
+                pts = {}
+                for _, m in ipairs(kept) do
+                    for _, p in ipairs(src.NpcPoints(m.id)) do pts[#pts + 1] = p end
+                end
+                mainPointsCache[key] = pts
+            end
+            if #pts > 0 then return pts end
+        end
         if main and src.NpcPoints then
             local key = tostring(questId) .. ":" .. tostring(o.need.itemId)
             local pts = mainPointsCache[key]
@@ -454,6 +497,29 @@ function Rec.JudgeQuest(questLevel, needs, level, settings)
         end
     end
     return verdict
+end
+
+---A stop at a banker for the items a quest in your log needs you to carry (Source.QuestSourceItems)
+---when they're in your bank and not your bags. nil when there's nothing to fetch, or no banker known.
+function Rec.BankFetchTask(questId, questName, player)
+    local src = S()
+    if not src.QuestSourceItems or not src.Bankers then return nil end
+    local stored = ns.Providers and ns.Providers.StoredCount
+    if not stored then return nil end
+    local names = {}
+    for _, itemId in ipairs(src.QuestSourceItems(questId)) do
+        local bags = src.BagCount and src.BagCount(itemId) or 0
+        if bags == 0 and (stored(itemId) or 0) > 0 then
+            names[#names + 1] = src.ItemName and src.ItemName(itemId) or ("item " .. itemId)
+        end
+    end
+    if #names == 0 then return nil end
+    local pts = {}
+    for _, b in ipairs(src.Bankers() or {}) do pts[#pts + 1] = b.loc end
+    if #pts == 0 then return nil end
+    return {id = questId .. ":bank", kind = "bank", questId = questId, name = questName,
+        text = "Take " .. table.concat(names, ", ") .. " from your bank", items = names,
+        candidates = candidatesFor(pts, player)}
 end
 
 ---Can you do this quest (one you do not have yet) at your level? Uses its database objectives.
@@ -765,12 +831,17 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
         elseif outlevelled and not (Rec.protectedQuests and Rec.protectedQuests[id]) then
             -- Grey now, so it gives next to nothing, and no attunement or dungeon chain needs it.
             info.abandon[#info.abandon + 1] = q
-        elseif verdict.status == "hard" or verdict.status == "skill" or verdict.status == "group"
+        elseif verdict.status == "hard" or verdict.status == "skill" or verdict.status == "group" or verdict.status == "raid"
             or verdict.status == "unknown" then
             info.notNow[#info.notNow + 1] = {quest = q, status = verdict.status, reasons = verdict.reasons}
         else
             local deps = {}
             local stuck = {} -- open objectives the route can't take you to
+            -- An item the quest's work needs you to carry (Seeping Corruption's empty vials) that's in
+            -- your bank, not your bags: a stop at a banker first, before going out to do it.
+            local fetch
+            if q.complete ~= 1 then fetch = Rec.BankFetchTask(id, q.name, player) end
+            if fetch then tasks[#tasks + 1] = fetch end
             if q.complete ~= 1 then
                 for _, o in ipairs(q.objectives) do
                     if not o.done then
@@ -796,6 +867,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                             local tid = id .. ":obj" .. o.index
                             tasks[#tasks + 1] = {
                                 id = tid, kind = "objective", questId = id, name = q.name,
+                                after = fetch and {fetch.id} or nil,
                                 text = o.text, progress = o.progress, candidates = c,
                                 need = o.need, remaining = o.remaining,
                                 source = jv.via and jv.reason or nil, -- "buy Liferoot from Kixxle"
