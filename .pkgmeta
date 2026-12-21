@@ -1,5 +1,9 @@
 package-as: QuestLogRouter
 
+# The debug log's own small addon ships beside it, as a folder of its own in AddOns.
+move-folders:
+  QuestLogRouter/QuestLogRouter_Log: QuestLogRouter_Log
+
 ignore:
   - AGENTS.md
   - CLAUDE.md

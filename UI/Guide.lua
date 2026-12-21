@@ -108,7 +108,9 @@ local function taskLine(t)
         local note = t.farmPart and "farm while here" or (t.shuttle and "trips to " .. tostring(t.shuttle.to)) or name
         return T("text", what) .. "  " .. T("mute", note), t.progress, tonumber(cur), tonumber(max)
     elseif t.kind == "pickup" then
-        return T("gold", "Pick up ") .. T("text", name) .. (t.who and ("  " .. T("mute", t.who)) or "")
+        local s = t.suggested
+        local why = s and (s.dungeon or s.chainFor) and ("for " .. (s.dungeon or s.chainFor)) or t.who
+        return T("gold", "Pick up ") .. T("text", name) .. (why and ("  " .. T("mute", why)) or "")
     elseif t.kind == "turnin" then
         return T("gold", "Hand in ") .. T("text", name) .. (t.who and ("  " .. T("mute", t.who)) or ""),
             t.ready and "ready" or nil
@@ -116,6 +118,8 @@ local function taskLine(t)
         return T("run", "Run " .. name) .. (t.inside and ("  " .. T("mute", "+" .. #t.inside .. " inside")) or "")
     elseif t.kind == "trainer" then
         return T("blue", "Train new abilities") .. "  " .. T("mute", name)
+    elseif t.kind == "bank" then
+        return T("blue", tostring(t.text)) .. "  " .. T("mute", "for " .. name)
     elseif t.kind == "flightpath" then
         return T("blue", "Learn the flight path") .. "  " .. T("mute", name)
     elseif t.kind == "corpse" then

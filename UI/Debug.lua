@@ -324,19 +324,73 @@ end
 ---------------------------------------------------------------------------------------------------
 -- The debug log (/qlr log on): what Quest Log Router planned and what then happened, over real play
 ---------------------------------------------------------------------------------------------------
--- Kept in the saved variables (QuestLogRouterDB.debugRecord), which the game writes on /reload and logout, so
--- it can be read afterwards and plans compared with what actually happened: snapshots of the whole
--- plan every few minutes and at each level, plus a line for every event that matters (quests taken
--- and handed in with their XP, levels, zones, kills, and each new first stop of the plan).
+-- Kept in its own saved file, apart from your settings: the small QuestLogRouter_Log addon that comes with
+-- Quest Log Router holds it (QuestLogRouterLog), and is only loaded while the log is on or a snapshot is
+-- taken. Your settings file stays small, so the game reads and writes it quickly at login, /reload and
+-- logout, and a long log costs nothing while it's off. It's read afterwards to compare plans with what
+-- actually happened: snapshots of the whole plan every few minutes and at each level, plus a line for
+-- every event that matters (quests taken and handed in with their XP, levels, zones, kills, and each new
+-- first stop of the plan).
 
 Debug.MAX_SNAPSHOTS = 60
 Debug.MAX_EVENTS = 1500
 Debug.SNAPSHOT_EVERY = 10 * 60 -- seconds
+Debug.LOG_ADDON = "QuestLogRouter_Log"
+
+local triedLoad, memoryLog
+-- The log's own addon, loaded once on first use. false when it isn't installed or won't load.
+local function loadLogAddon()
+    if type(QuestLogRouterLog) == "table" then return true end
+    if triedLoad then return false end
+    triedLoad = true
+    local load = (type(C_AddOns) == "table" and C_AddOns.LoadAddOn) or _G.LoadAddOn
+    if not load then return false end
+    local ok, loaded = pcall(load, Debug.LOG_ADDON)
+    if not ok or not loaded then return false end
+    if type(QuestLogRouterLog) ~= "table" then QuestLogRouterLog = {} end
+    return true
+end
+
+---Where the log lives: QuestLogRouterLog when its addon loads (saved on its own), otherwise a table
+---kept for this session only. An older log in your settings (QuestLogRouterDB.debugRecord) moves over.
+---@return table store, boolean saved
+function Debug.Store()
+    local saved = loadLogAddon()
+    local store
+    if saved then
+        store = QuestLogRouterLog
+    else
+        memoryLog = memoryLog or {}
+        store = memoryLog
+    end
+    local old = type(QuestLogRouterDB) == "table" and QuestLogRouterDB.debugRecord
+    if saved and type(old) == "table" then
+        if not store.record then store.record = old end
+        QuestLogRouterDB.debugRecord = nil
+    end
+    return store, saved
+end
+
+---At login: a log left in your settings by an older version moves to its own file now, log on or off.
+function Debug.MoveOldLog()
+    if type(QuestLogRouterDB) == "table" and QuestLogRouterDB.debugRecord then Debug.Store() end
+end
+
+---The log itself ({snapshots, events, ...}), or nil when there's none yet and `create` isn't set.
+function Debug.Record(create)
+    local store = (type(QuestLogRouterLog) == "table" and QuestLogRouterLog) or memoryLog
+    if not store and not create then
+        local old = type(QuestLogRouterDB) == "table" and QuestLogRouterDB.debugRecord
+        return type(old) == "table" and old or nil
+    end
+    if not store or create then store = Debug.Store() end
+    if create and not store.record then store.record = {snapshots = {}, events = {}} end
+    return store.record
+end
 
 local function log(always)
     if not always and not (ns.settings and ns.settings.debugLog) then return nil end
-    QuestLogRouterDB.debugRecord = QuestLogRouterDB.debugRecord or {snapshots = {}, events = {}}
-    local l = QuestLogRouterDB.debugRecord
+    local l = Debug.Record(true)
     -- A new version starts a line in the log, so what follows can be matched to the code behind it.
     if l.version ~= ns.VERSION then
         l.version = ns.VERSION
@@ -409,14 +463,18 @@ function Debug.CountKill()
 end
 
 function Debug.ClearLog()
-    if QuestLogRouterDB then QuestLogRouterDB.debugRecord = nil end
+    if type(QuestLogRouterDB) == "table" then QuestLogRouterDB.debugRecord = nil end
+    if type(QuestLogRouterLog) == "table" then QuestLogRouterLog.record = nil end
+    if memoryLog then memoryLog.record = nil end
 end
 
----"12 snapshots, 340 events".
+---"12 snapshots, 340 events", and where it's kept.
 function Debug.LogSummary()
-    local l = QuestLogRouterDB and QuestLogRouterDB.debugRecord
+    local l = Debug.Record()
     if not l then return "empty" end
-    return string.format("%d snapshots, %d events", #l.snapshots, #l.events)
+    local where = type(QuestLogRouterLog) == "table" and "saved in its own file"
+        or "this session only: enable the Quest Log Router (debug log) addon to keep it"
+    return string.format("%d snapshots, %d events, %s", #l.snapshots, #l.events, where)
 end
 
 function Debug.Show()

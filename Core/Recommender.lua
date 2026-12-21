@@ -191,12 +191,17 @@ end
 
 Rec.MOB_LEVELS_ABOVE = 2      -- normal mobs up to this many levels above you are fine solo
 Rec.ELITE_LEVELS_BELOW = 3    -- an elite is soloable once it is at least this many levels below you
+Rec.RAID_BOSS_LEVEL = 63       -- a "??" elite (Azuregos, Kazzak, raid bosses) needs a raid, not a group:
+                               -- "allow group quests" doesn't cover it
 
-local SEVERITY = {ok = 0, bank = 1, craft = 1, auction = 1, hard = 2, skill = 2, group = 3, unknown = 4}
+local SEVERITY = {ok = 0, bank = 1, craft = 1, auction = 1, hard = 2, skill = 2, group = 3, raid = 3, unknown = 4}
 
 local function M() return ns.Market end
 
 local function judgeMob(mob, level)
+    if mob.elite and mob.maxLevel >= Rec.RAID_BOSS_LEVEL and level < Rec.RAID_BOSS_LEVEL then
+        return {status = "raid", reason = string.format("%s is a level %d elite: a raid's work", mob.name, mob.maxLevel)}
+    end
     if mob.elite and mob.maxLevel > level - Rec.ELITE_LEVELS_BELOW then
         return {status = "group", reason = string.format("%s is a level %d elite", mob.name, mob.maxLevel)}
     end
@@ -217,6 +222,17 @@ local function easiestMob(mobs, level)
     return best
 end
 
+-- The mobs of `mobs` you can take on (in a group, when that's allowed): nil when that's all of them.
+local function usableMobs(mobs, level, settings)
+    local out = {}
+    for _, mob in ipairs(mobs or {}) do
+        local v = judgeMob(mob, level)
+        if v.status == "ok" or (v.status == "group" and settings.allowGroup) then out[#out + 1] = mob end
+    end
+    if #out == 0 or #out == #(mobs or {}) then return nil end
+    return out
+end
+
 ---@param need table? what the objective asks for (Source.Requirement)
 ---@return table {status, reason?}
 ---@param remaining number? how many are still needed (quests in your log): stored items only count
@@ -227,7 +243,9 @@ function Rec.JudgeObjective(need, level, settings, remaining)
     if need.kind == "kill" then
         if #need.mobs == 0 then return {status = "ok"} end
         local v = easiestMob(need.mobs, level)
-        if v.status == "group" and settings.allowGroup then return {status = "ok"} end
+        if v.status == "group" and settings.allowGroup then v = {status = "ok"} end
+        -- Only where the ones you can take on are: not the world boss that also counts.
+        if v.status == "ok" then v.mobs = usableMobs(need.mobs, level, settings) end
         return v
     elseif need.kind == "item" then
         local name = need.name or ("item " .. tostring(need.itemId))
@@ -238,7 +256,11 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         end
         local fromMobs = #need.drops > 0 and easiestMob(need.drops, level) or nil
         if fromMobs and fromMobs.status == "group" and settings.allowGroup then fromMobs = {status = "ok"} end
-        if fromMobs and fromMobs.status == "ok" then return fromMobs end
+        if fromMobs and fromMobs.status == "ok" then
+            -- Farmed only from the mobs you can take on (Show Me the Money!: not Azuregos at 57).
+            fromMobs.mobs = usableMobs(need.drops, level, settings)
+            return fromMobs
+        end
         -- The reward of another quest you can do (Bloodbelly Fish from Fish in a Bucket): do that one.
         local via, viaWhy = Rec.SourceQuest(need, level, settings)
         if via then return {status = "ok", viaQuest = via} end
@@ -368,8 +390,29 @@ function Rec.ObjectivePoints(verdict, o, questId)
     if verdict.via == "vendor" and src.VendorPoints then points = src.VendorPoints(o.need)
     elseif verdict.via == "auction" and src.AuctionHouses then points = src.AuctionHouses()
     else
-        -- An item from mobs: the spawns of the mobs it really comes from (Rec.MainDrops).
+        -- An item from mobs: the spawns of the mobs it really comes from (Rec.MainDrops), leaving out the
+        -- ones too strong for you (JudgeObjective's `mobs`).
         local main = Rec.MainDrops(o.need, questId)
+        if verdict.mobs and src.NpcPoints then
+            local ok = {}
+            for _, m in ipairs(verdict.mobs) do ok[m.id] = true end
+            local kept = {}
+            for _, m in ipairs(main or verdict.mobs) do if ok[m.id] then kept[#kept + 1] = m end end
+            if #kept == 0 then kept = verdict.mobs end
+            local ids = {}
+            for _, m in ipairs(kept) do ids[#ids + 1] = tostring(m.id) end
+            local key = tostring(questId) .. ":" .. tostring(o.need and (o.need.itemId or o.need.kind)) .. ":"
+                .. table.concat(ids, ",")
+            local pts = mainPointsCache[key]
+            if not pts then
+                pts = {}
+                for _, m in ipairs(kept) do
+                    for _, p in ipairs(src.NpcPoints(m.id)) do pts[#pts + 1] = p end
+                end
+                mainPointsCache[key] = pts
+            end
+            if #pts > 0 then return pts end
+        end
         if main and src.NpcPoints then
             local key = tostring(questId) .. ":" .. tostring(o.need.itemId)
             local pts = mainPointsCache[key]
@@ -454,6 +497,29 @@ function Rec.JudgeQuest(questLevel, needs, level, settings)
         end
     end
     return verdict
+end
+
+---A stop at a banker for the items a quest in your log needs you to carry (Source.QuestSourceItems)
+---when they're in your bank and not your bags. nil when there's nothing to fetch, or no banker known.
+function Rec.BankFetchTask(questId, questName, player)
+    local src = S()
+    if not src.QuestSourceItems or not src.Bankers then return nil end
+    local stored = ns.Providers and ns.Providers.StoredCount
+    if not stored then return nil end
+    local names = {}
+    for _, itemId in ipairs(src.QuestSourceItems(questId)) do
+        local bags = src.BagCount and src.BagCount(itemId) or 0
+        if bags == 0 and (stored(itemId) or 0) > 0 then
+            names[#names + 1] = src.ItemName and src.ItemName(itemId) or ("item " .. itemId)
+        end
+    end
+    if #names == 0 then return nil end
+    local pts = {}
+    for _, b in ipairs(src.Bankers() or {}) do pts[#pts + 1] = b.loc end
+    if #pts == 0 then return nil end
+    return {id = questId .. ":bank", kind = "bank", questId = questId, name = questName,
+        text = "Take " .. table.concat(names, ", ") .. " from your bank", items = names,
+        candidates = candidatesFor(pts, player)}
 end
 
 ---Can you do this quest (one you do not have yet) at your level? Uses its database objectives.
@@ -582,6 +648,14 @@ local function nextSteps(ctx, questId, all)
     return out
 end
 
+-- Every place for it is a dungeon entrance standing in for spawns inside (Source.AddSpawns).
+local function allInDungeon(c)
+    for _, loc in ipairs(c) do
+        if not loc.dungeon then return false end
+    end
+    return true
+end
+
 local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, pickupOnly, fromQuestId)
     if ctx.projected[questId] then return end
     ctx.projected[questId] = true
@@ -630,6 +704,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     end
     local finishers = candidatesFor(finisherPoints, anchor)
     local objTasks, far = {}, false
+    local inDungeon
     local viaDeps = {}
     for i, o in ipairs(objectives) do
         -- Items you already carry (or have put away) count before you even have the quest: two
@@ -648,6 +723,11 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             -- Not chained to this quest's pickup: Fish in a Bucket can be done before you have Catch of
             -- the Day, so the route does it whenever it passes by, and you keep the fish.
             viaDeps[#viaDeps + 1] = addSourceQuest(tasks, ctx, jv.viaQuest, units, name, o.need.name)
+        elseif #c > 0 and allInDungeon(c) then
+            -- Its work is inside a dungeon (Egg Freezing in Upper Blackrock Spire): like a quest in your
+            -- log whose work is there, it's picked up and noted, not routed to the entrance and back.
+            far = true
+            inDungeon = inDungeon or c[1].dungeon
         elseif #c > 0 then
             local _, d = Geo.Nearest(anchor, c)
             -- A follow-up whose work is far away is only noted. A suggestion already passed the
@@ -677,7 +757,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     if far then
         pickup.leadsAway = true
         local dest = (objTasks[1] and objTasks[1].candidates[1]) or finishers[1]
-        pickup.leadsTo = dest and dest.areaId
+        pickup.leadsTo = (type(inDungeon) == "number" and inDungeon) or (dest and dest.areaId)
         return
     end
     local deps = {}
@@ -751,12 +831,17 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
         elseif outlevelled and not (Rec.protectedQuests and Rec.protectedQuests[id]) then
             -- Grey now, so it gives next to nothing, and no attunement or dungeon chain needs it.
             info.abandon[#info.abandon + 1] = q
-        elseif verdict.status == "hard" or verdict.status == "skill" or verdict.status == "group"
+        elseif verdict.status == "hard" or verdict.status == "skill" or verdict.status == "group" or verdict.status == "raid"
             or verdict.status == "unknown" then
             info.notNow[#info.notNow + 1] = {quest = q, status = verdict.status, reasons = verdict.reasons}
         else
             local deps = {}
             local stuck = {} -- open objectives the route can't take you to
+            -- An item the quest's work needs you to carry (Seeping Corruption's empty vials) that's in
+            -- your bank, not your bags: a stop at a banker first, before going out to do it.
+            local fetch
+            if q.complete ~= 1 then fetch = Rec.BankFetchTask(id, q.name, player) end
+            if fetch then tasks[#tasks + 1] = fetch end
             if q.complete ~= 1 then
                 for _, o in ipairs(q.objectives) do
                     if not o.done then
@@ -782,6 +867,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                             local tid = id .. ":obj" .. o.index
                             tasks[#tasks + 1] = {
                                 id = tid, kind = "objective", questId = id, name = q.name,
+                                after = fetch and {fetch.id} or nil,
                                 text = o.text, progress = o.progress, candidates = c,
                                 need = o.need, remaining = o.remaining,
                                 source = jv.via and jv.reason or nil, -- "buy Liferoot from Kixxle"
@@ -1005,8 +1091,11 @@ function Rec.GroupStops(plan, settings)
     local travel, inst = 0, plan.player.inst
     for _, stop in ipairs(stops) do
         if stop.loc.inst ~= inst then
-            stop.crossing = true
-            stop.travelSeconds = Rec.OTHER_CONTINENT_SECONDS
+            -- A hearthstone home to another continent is the same short cast, not a boat ride.
+            if not stop.loc.hearth then
+                stop.crossing = true
+                stop.travelSeconds = Rec.OTHER_CONTINENT_SECONDS
+            end
             inst = stop.loc.inst
         else
             travel = travel + (stop.travel or 0)
@@ -1191,16 +1280,30 @@ function Rec.AddLevelUnlocked(plan, settings, player, perKill)
     end
 
     if added > 0 then
-        local prev = plan.player
-        for i = 1, #route do
-            local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-            route[i].travel = c
-            route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-            prev = route[i].loc
-        end
+        Rec.Retime(plan.player, route)
         Rec.GroupStops(plan, settings)
     end
     return added
+end
+
+---Measures each leg of the route again (travel, and the flight it takes). A flight path the route has
+---you learn counts as known from that step on: the trip back flies there instead of walking from the
+---last flight path you had.
+function Rec.Retime(start, route)
+    local learned = {}
+    local prev = start
+    for i = 1, #route do
+        local s = route[i]
+        local c, fromNode, toNode = Geo.Leg(prev, s.loc)
+        s.travel = c
+        s.flight = fromNode and {from = fromNode, to = toNode} or nil
+        prev = s.loc
+        if s.task.kind == "flightpath" then
+            learned[#learned + 1] = Geo.AddFlightNode({x = s.loc.x, y = s.loc.y, inst = s.loc.inst,
+                areaId = s.loc.areaId, name = s.task.node or s.task.name, learned = true})
+        end
+    end
+    for _, n in ipairs(learned) do Geo.RemoveFlightNode(n) end
 end
 
 ---Where a stop at `loc` would add the least travel to the route, and how much: index, yards.
@@ -1262,19 +1365,22 @@ function Rec.AddFlightPaths(plan, settings, masters)
             end
         end
         if bestCost and bestCost <= limit then
+            -- At a stop with other work (a quest giver beside the flight master), it goes after that work:
+            -- the stop is about the quest, and learning the flight path is what you do while there.
+            local radius = settings.stopRadius or 90
+            local j = bestAt
+            while route[j] and route[j].loc.inst == fm.loc.inst and Geo.Straight(route[j].loc, fm.loc) <= radius
+                and route[j].task.kind ~= "flightpath" do
+                j = j + 1
+                if not Planner.Joined(route, j) then bestAt = j end
+            end
             table.insert(route, bestAt, {loc = fm.loc, task = {id = "fp:" .. fm.id, kind = "flightpath", name = fm.name,
-                who = fm.name}})
+                who = fm.name, node = fm.node}})
             added = added + 1
         end
     end
     if added > 0 then
-        local prev = plan.player
-        for i = 1, #route do
-            local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-            route[i].travel = c
-            route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-            prev = route[i].loc
-        end
+        Rec.Retime(plan.player, route)
         Rec.GroupStops(plan, settings)
     end
     return added
@@ -1436,13 +1542,7 @@ function Rec.FarmAlong(plan, settings)
         end
     end
     if spread > 0 then
-        local prev = start
-        for i = 1, #route do
-            local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-            route[i].travel = c
-            route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-            prev = route[i].loc
-        end
+        Rec.Retime(start, route)
         Rec.GroupStops(plan, settings)
     end
     return spread
@@ -1475,13 +1575,7 @@ function Rec.AddTrainer(plan, settings, trainers)
     if not best then return false end
     table.insert(route, bestAt, {loc = best.loc, task = {id = "trainer:" .. best.id, kind = "trainer", name = best.name,
         who = best.name}})
-    local prev = plan.player
-    for i = 1, #route do
-        local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-        route[i].travel = c
-        route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-        prev = route[i].loc
-    end
+    Rec.Retime(plan.player, route)
     Rec.GroupStops(plan, settings)
     return true
 end
@@ -1492,14 +1586,8 @@ function Rec.HereFirst(plan, settings)
     if not plan.route or #plan.route < 2 or not plan.player then return false end
     local route, moved = Planner.HereFirst(plan.player, plan.route)
     if not moved then return false end
-    local prev = plan.player
-    for i = 1, #route do
-        plan.route[i] = route[i]
-        local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-        route[i].travel = c
-        route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-        prev = route[i].loc
-    end
+    for i = 1, #route do plan.route[i] = route[i] end
+    Rec.Retime(plan.player, route)
     Rec.GroupStops(plan, settings)
     return true
 end
@@ -1569,13 +1657,7 @@ function Rec.OrderForXP(plan, settings, me, perKill)
     local _, moved = Rec.PolishForXP(plan.player, route, me, perKill, settings.xpTravelSlack)
     if not moved then return false end
     -- Travel and flights follow the new order.
-    local prev = plan.player
-    for i = 1, #route do
-        local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-        route[i].travel = c
-        route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-        prev = route[i].loc
-    end
+    Rec.Retime(plan.player, route)
     Rec.GroupStops(plan, settings)
     return true
 end
@@ -2057,6 +2139,7 @@ function Rec.Suggest(plan, settings)
         if not seen[q.questId] and sameContinent(q.questId) then
             add(q.questId, estimateDetour(q.questId, anchors, plan.player))
             out[#out].chainFor = target.name
+            out[#out].chainQuest = q.forQuest
         end
     end
 

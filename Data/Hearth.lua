@@ -44,7 +44,10 @@ end
 function Hearth.Record()
     local pos, name = ns.Source.PlayerPosition(), Hearth.BindName()
     if not pos or not name then return end
-    store().bind = {name = name, x = pos.x, y = pos.y, inst = pos.inst, areaId = ns.Source.CurrentAreaId()}
+    -- The zone at that spot, from the map: right after a loading screen the current zone can still be the
+    -- one you left (Camp Mojache recorded as in Searing Gorge).
+    local areaId = (ns.Source.AreaAt and ns.Source.AreaAt(pos)) or ns.Source.CurrentAreaId()
+    store().bind = {name = name, x = pos.x, y = pos.y, inst = pos.inst, areaId = areaId}
 end
 
 ---Where your hearthstone takes you, as a world point with a `name`; nil when it can't tell.
@@ -52,7 +55,11 @@ function Hearth.Location()
     local name = Hearth.BindName()
     if not name then return nil end
     local b = store().bind
-    if b and b.name == name then return {x = b.x, y = b.y, inst = b.inst, areaId = b.areaId, name = name} end
+    if b and b.name == name then
+        -- Older records can carry the wrong zone (see Hearth.Record): the map says which it is.
+        local areaId = (ns.Source.AreaAt and ns.Source.AreaAt(b)) or b.areaId
+        return {x = b.x, y = b.y, inst = b.inst, areaId = areaId, name = name}
+    end
     -- A flight path named after it.
     local prefix = name .. ", "
     for _, n in pairs(QuestLogRouterDB.taxi or {}) do

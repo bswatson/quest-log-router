@@ -16,7 +16,7 @@ local Waypoint = {}
 ns.Waypoint = Waypoint
 
 local VERBS = {pickup = "Pick up", turnin = "Hand in", objective = "Do", dungeon = "Dungeon", trainer = "Train",
-    flightpath = "Flight path", hearth = "Hearth to"}
+    flightpath = "Flight path", hearth = "Hearth to", bank = "Bank"}
 
 ---"Quest Log Router - Hand in: Wanted: Gnoll Leaders (+1 more)".
 function Waypoint.Title(stop)

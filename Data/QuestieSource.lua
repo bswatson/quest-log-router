@@ -113,13 +113,21 @@ end
 function Source.AddSpawns(spawns, out)
     if type(spawns) ~= "table" then return out end
     for areaId, coords in pairs(spawns) do
+        local entrances = ZoneDB.GetDungeonLocation and ZoneDB:GetDungeonLocation(areaId)
+        -- A dungeon's own area: every spawn in it is inside, even one given with real coordinates (some
+        -- Forever bosses are), which would otherwise land on a map spot outside that means nothing.
+        local inside = type(entrances) == "table" and #entrances > 0
+        local atEntrance = false
         for _, c in ipairs(coords) do
             if #out >= MAX_POINTS then return out end
-            if c[1] == -1 or c[2] == -1 then
-                local entrances = ZoneDB.GetDungeonLocation and ZoneDB:GetDungeonLocation(areaId)
-                for _, e in ipairs(entrances or {}) do
-                    local p = Source.ToWorld(e[1], e[2], e[3])
-                    if p then p.dungeon = areaId; out[#out + 1] = p end
+            if inside or c[1] == -1 or c[2] == -1 then
+                -- One point per entrance stands for all of the spawns inside.
+                if not atEntrance then
+                    atEntrance = true
+                    for _, e in ipairs(entrances or {}) do
+                        local p = Source.ToWorld(e[1], e[2], e[3])
+                        if p then p.dungeon = areaId; out[#out + 1] = p end
+                    end
                 end
             else
                 local p = Source.ToWorld(areaId, c[1], c[2])
@@ -564,6 +572,12 @@ function Source.FlightMasters()
     return list
 end
 
+local bankers
+---Bankers on your side: {id, name, loc} each (nil until Source.BuildTrainerIndexAsync ran).
+function Source.Bankers() return bankers end
+
+local BANKER_FLAG = 0x20000 -- UNIT_NPC_FLAG_BANKER (found in the same pass as the trainers)
+
 local classTrainers
 ---Your class's trainers on your side: {id, name, loc} each (nil until Source.BuildTrainerIndexAsync ran).
 function Source.ClassTrainers() return classTrainers end
@@ -574,18 +588,43 @@ function Source.BuildTrainerIndexAsync()
     if not className or type(DB.Npc.GetAllIds) ~= "function" then return end
     -- The class token (WARRIOR) as Questie's titles write it ("Warrior Trainer").
     local title = className:sub(1, 1) .. className:sub(2):lower() .. " Trainer"
-    local list = {}
-    for i, id in ipairs(DB.Npc.GetAllIds() or {}) do
-        if DB.Npc.Get(id, "subName") == title then
-            local info = Source.NpcInfo(id)
-            if info and info.friendly then
-                local pts = npcPoints(id, {})
-                if pts[1] then list[#list + 1] = {id = id, name = info.name, loc = pts[1]} end
-            end
+    local list, banks = {}, {}
+    local function add(to, id)
+        local info = Source.NpcInfo(id)
+        if info and info.friendly then
+            local pts = npcPoints(id, {})
+            if pts[1] then to[#to + 1] = {id = id, name = info.name, loc = pts[1]} end
         end
+    end
+    for i, id in ipairs(DB.Npc.GetAllIds() or {}) do
+        if DB.Npc.Get(id, "subName") == title then add(list, id) end
+        -- Bankers too, so a quest item put away in the bank can be fetched on the way.
+        local flags = tonumber(DB.Npc.Get(id, "npcFlags")) or 0
+        if flags % (BANKER_FLAG * 2) >= BANKER_FLAG then add(banks, id) end
         if i % 200 == 0 then ns.Yield() end
     end
-    classTrainers = list
+    classTrainers, bankers = list, banks
+end
+
+---Items a quest gives you or needs you to carry to do its work (Seeping Corruption's empty vials),
+---as Questie lists them: its source item and required source items. Item ids, no repeats.
+function Source.QuestSourceItems(questId)
+    local out, seen = {}, {}
+    local function add(id)
+        id = tonumber(id)
+        if id and id > 0 and not seen[id] then seen[id] = true; out[#out + 1] = id end
+    end
+    add(DB.Quest.Get(questId, "sourceItemId"))
+    local req = DB.Quest.Get(questId, "requiredSourceItems")
+    if type(req) == "table" then for _, id in pairs(req) do add(id) end end
+    return out
+end
+
+---The War Effort's quests (Ahn'Qiraj): Questie lists them apart. They're only given while the event
+---runs, which it doesn't on WoW Forever, so they're never planned or suggested.
+function Source.IsEventOnly(questId)
+    local ok, list = pcall(function() return QuestieLoader:ImportModule("QuestieQuestBlacklist").AQWarEffortQuests end)
+    return ok and type(list) == "table" and list[questId] and true or false
 end
 
 ---Where the vendors that sell an item (Source.Requirement's `vendors`) stand.
@@ -742,6 +781,7 @@ function Source.InLog(questId)
 end
 
 function Source.IsDoable(questId)
+    if Source.IsEventOnly(questId) and not Source.InLog(questId) then return false end
     local ok, res = pcall(QDB.IsDoable, questId)
     return ok and res and true or false
 end

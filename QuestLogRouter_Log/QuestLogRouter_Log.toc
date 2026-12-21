@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Quest Log Router (debug log)
+## Notes: Keeps Quest Log Router's debug log (/qlr log) in its own saved file, apart from your settings. Loaded only while the log is on.
+## Author: Brian
+## Version: @project-version@
+## Category: Quests
+## IconTexture: Interface\AddOns\QuestLogRouter\Icons\Logo
+## X-License: GPL-3.0
+## LoadOnDemand: 1
+## Dependencies: QuestLogRouter
+## SavedVariablesPerCharacter: QuestLogRouterLog
+
+Log.lua

@@ -46,6 +46,25 @@ function Geo.SetFlightNetwork(nodes)
     nearCache = setmetatable({}, {__mode = "k"})
 end
 
+---Adds one flight master to the ones you know: one the route has you learn, so legs after it can fly
+---there. Take it away again with Geo.RemoveFlightNode.
+function Geo.AddFlightNode(n)
+    local list = network[n.inst]
+    if not list then list = {}; network[n.inst] = list end
+    list[#list + 1] = n
+    nearCache = setmetatable({}, {__mode = "k"})
+    return n
+end
+
+function Geo.RemoveFlightNode(n)
+    local list = network[n.inst] or {}
+    for i = #list, 1, -1 do
+        if list[i] == n then table.remove(list, i) end
+    end
+    if #list == 0 then network[n.inst] = nil end
+    nearCache = setmetatable({}, {__mode = "k"})
+end
+
 ---The flight masters you know on continent `inst` (the list Geo.SetFlightNetwork was given).
 function Geo.FlightNodes(inst)
     return network[inst] or {}

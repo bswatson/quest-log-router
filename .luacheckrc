@@ -37,6 +37,7 @@ ignore = {
 globals = {
     "BINDING_HEADER_QUESTLOGROUTER",
     "QuestLogRouterDB",
+    "QuestLogRouterLog",
     "QuestLogRouterPlaces",
     "SLASH_QUESTLOGROUTER1",
     "SLASH_QUESTLOGROUTER2",

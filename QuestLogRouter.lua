@@ -26,7 +26,7 @@ local DEFAULTS = {
     includeDungeons = false,
     includePvP = false,     -- PvP, arena and battleground quests
     allowGroup = false,     -- plan quests with elites as if you had a group
-    debugLog = false,        -- keep a log of plans and what happened (QuestLogRouterDB.debugRecord), for review
+    debugLog = false,        -- keep a log of plans and what happened (QuestLogRouterLog, its own file), for review
     preferNewContent = true, -- new WoW Forever quests count as worth more when ranking
     preferGear = true,       -- quests whose rewards are upgrades for you count as worth more
     learnFlightPaths = true, -- add a stop to learn a new flight path near the route
@@ -270,7 +270,8 @@ local function computePlan(force)
             for _, fm in ipairs(Source.FlightMasters()) do
                 if fm.loc.inst == plan.player.inst and ns.Flights.Knows(fm.loc) ~= true
                     and not (ns.state.skippedStops and ns.state.skippedStops["fp:" .. fm.id]) then
-                    unknown[#unknown + 1] = fm
+                    local node = ns.Flights.NodeFor(fm.loc)
+                    unknown[#unknown + 1] = {id = fm.id, name = fm.name, loc = fm.loc, node = node and node.name}
                 end
             end
             if Rec.AddFlightPaths(plan, settings, unknown) > 0 then mark("flight paths") end
@@ -317,6 +318,10 @@ local function computePlan(force)
                 stop.map, stop.x, stop.y = map, x / 100, y / 100
                 if stop.steps[1] and stop.steps[1].task.kind == "hearth" then
                     stop.eta = ns.Geo.HEARTH_SECONDS
+                elseif stop.flight and (stop.flight.from.learned or stop.flight.to.learned) then
+                    -- It flies from a flight path the route has you learn first: Shortest Path Forever
+                    -- doesn't know it yet, so its time would be for the long way round.
+                    stop.eta = nil
                 else
                     stop.eta = ns.Providers.TravelSeconds(map, x / 100, y / 100, fromMap, fx, fy)
                 end
@@ -660,6 +665,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         ns.settings = QuestLogRouterDB
         if ns.Options then ns.Safe("options", ns.Options.Register)() end
     elseif event == "PLAYER_LOGIN" then
+        if ns.Debug then ns.Safe("debug log", ns.Debug.MoveOldLog)() end
         waitForQuestie()
         for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
             "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED",

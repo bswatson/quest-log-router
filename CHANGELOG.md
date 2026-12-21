@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- Fixed: an item that also drops from a world boss (Show Me the Money!, from Azuregos as well as dungeon
+  bosses) sent you to the world boss. A level 63 elite is a raid's work, even with group quests
+  allowed: the route only goes to the mobs you can take on.
+- A quest whose work needs an item you've put in your bank (Seeping Corruption's vials) starts with a
+  stop at a banker to take it out, before going out to do it.
+- Fixed: the Ahn'Qiraj War Effort's quests (The Horde Needs Your Help!) were suggested, though they
+  aren't given on WoW Forever.
+
+- Fixed: a stop where a quest giver stands beside a flight path you don't have yet was shown as
+  "Learn the flight path", as if the route sent you across the map for it. The quest now heads the
+  stop, and learning the flight path is what you do while there.
+- A flight path the route has you learn counts from then on: a later trip back to it flies there
+  instead of walking from the last flight path you had (Thunder Bluff back to Valormok, in Azshara).
+- Quests picked up for your dungeon run, and the ones that open its quests, say so ("for Blackmaw
+  Hold") in the guide and the plan.
+- Fixed: follow-up quests whose work is inside a dungeon (Egg Freezing, Bijou's Belongings, Disharmony
+  of Fire) were routed to the dungeon entrance as if done outside. They're picked up and noted, like
+  dungeon quests already in your log.
+- Fixed: a dungeon boss that Questie places with real coordinates could send you to a meaningless
+  spot outside (Show Me the Money! in Silithus). Every spawn in a dungeon now maps to its entrance.
+- Fixed: hearthing home to another continent was timed and shown as a six-minute boat ride, and a
+  hearthstone bound right after a loading screen could be filed under the zone you'd just left.
+- The debug log (`/qlr log`) is kept in its own saved file by a small companion addon, Quest Log
+  Router (debug log), loaded only while the log is on. Your settings file stays small, so login,
+  /reload and logout don't slow down as the log grows. A log in your settings moves there on login.
+
 - Fixed: with the Dungeon Journal, dungeons it names differently from Questie (Sunken Temple, Lower
   and Upper Blackrock Spire, Hall of Thanes) had no Plan run or Map button in Goals, so you couldn't
   plan a run there.
